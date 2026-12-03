@@ -13,7 +13,11 @@ tags: [asistente]
 - tapOn: { id: "register-password" }
 - inputText: "Maestro-2026!"
 - hideKeyboard
-- tapOn: "Crear cuenta"
+# "Crear cuenta" también es el título de la pantalla: se toca el botón por su id.
+- tapOn: { id: "register-submit" }
+- extendedWaitUntil:
+    visible: "Cartelera"
+    timeout: 20000
 - tapOn: "Cartelera"
 - scrollUntilVisible:
     element: { text: "Expo Tech Panama" }

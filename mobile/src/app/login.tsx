@@ -34,7 +34,7 @@ export default function Login() {
           <Input label="Correo" testID="login-email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
           <Input label="Contraseña" testID="login-password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" />
           <ErrorView error={error} />
-          <Button title="Ingresar" onPress={submit} loading={busy} disabled={!email || !password} />
+          <Button title="Ingresar" testID="login-submit" onPress={submit} loading={busy} disabled={!email || !password} />
           <View style={{ alignItems: 'center' }}>
             <Link href="/register">
               <T muted>¿No tienes cuenta? Regístrate</T>

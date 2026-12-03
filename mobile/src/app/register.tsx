@@ -33,7 +33,7 @@ export default function Register() {
           <Input label="Correo" testID="register-email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
           <Input label="Contraseña (mínimo 10 caracteres)" testID="register-password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
           <ErrorView error={error} />
-          <Button title="Crear cuenta" onPress={submit} loading={busy} disabled={!email || password.length < 10 || fullName.length < 2} />
+          <Button title="Crear cuenta" testID="register-submit" onPress={submit} loading={busy} disabled={!email || password.length < 10 || fullName.length < 2} />
           <T muted size={12}>Las cuentas nuevas son de asistente. El staff y los organizadores los crea un administrador.</T>
         </Card>
       </ScrollView>

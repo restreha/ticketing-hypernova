@@ -12,7 +12,11 @@ tags: [staff]
 - tapOn: { id: "login-password" }
 - inputText: "Staff2026!"
 - hideKeyboard
-- tapOn: "Ingresar"
+# "Ingresar" también es el título de la pantalla: se toca el botón por su id.
+- tapOn: { id: "login-submit" }
+- extendedWaitUntil:
+    visible: "Modo escáner"
+    timeout: 20000
 - tapOn: "Modo escáner"
 - tapOn: "○ Rock en el Casco"
 - tapOn: "○ Puerta A"
