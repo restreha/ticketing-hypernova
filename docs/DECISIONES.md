@@ -152,5 +152,7 @@ El requisito es `docker compose up` sin pasos manuales y sin secretos en el repo
 | Rate limiting distribuido | Una instancia. Ver el punto 6 |
 | Pasarela real | Simulada con la misma interfaz (cobro y reembolso idempotentes) |
 | Notificaciones push (transferencias, oferta de la lista de espera) | La app consulta al abrir la pantalla; la lista de espera, cada 5 s mientras está abierta |
-| Ejecutar Maestro en el entorno de desarrollo | No hay emulador Android. Los flujos corren en la CI |
+| Ejecutar Maestro en el entorno de desarrollo | No hay emulador Android. Los flujos corren en la CI, en un emulador Android 34, y pasan |
+| Despliegue en la nube (bonus) | Omitido a propósito: el entregable corre completo con `docker compose`. Si se hiciera, iría a GCP (Cloud Run + Cloud SQL) o infraestructura propia, nunca Vercel |
+| Video del doble ingreso | Reemplazado por un GIF generado con la demo real (`docs/media/doble-ingreso-offline.gif`, en el README) |
 | Verificación manual en un teléfono físico | Pendiente: la app compila y empaqueta, pero no se ha ejecutado en un dispositivo |

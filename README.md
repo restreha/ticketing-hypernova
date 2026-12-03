@@ -26,7 +26,10 @@ No hay `.env` que copiar ni pasos manuales. `init-secrets` genera los secretos e
 
 `docker compose down -v` borra todo, incluidos los secretos.
 
-**App móvil** (aparte, con Expo Go SDK 58):
+**App móvil.** Dos formas:
+
+- **APK instalable (Android):** descárgalo de la release [`apk`](https://github.com/restreha/ticketing-hypernova/releases/tag/apk) e instálalo en un emulador Android del mismo PC donde corre `docker compose` (apunta a `http://10.0.2.2:3000/api/v1`). Para un teléfono físico, genera uno con tu IP: *Actions → APK instalable → Run workflow* con `http://<IP-de-tu-PC>:3000/api/v1`; queda en la misma release.
+- **Expo Go SDK 58:**
 
 ```bash
 cd mobile && npm ci
@@ -44,6 +47,12 @@ npx expo start
 | asistente | `asistente1@correo.test` … `asistente600@correo.test` | `Asistente2026!` |
 
 **Datos de prueba.** 616 usuarios, 9 eventos, 3.899 entradas y 1.762 ingresos; la importación se verifica contra `meta.conteos`. Las fechas se corren días enteros desde `referencia_temporal` para que el escenario sea el mismo el día que se evalúe. Los casos de `meta.casos_borde` tienen una prueba cada uno: E4 "Rock en el Casco" con las últimas 50 en General, la entrada usada `#5`, la transferencia pendiente #176, el límite alcanzado de `asistente77` en E5 y E5 invisible para `org.istmo`. Detalle en [REFERENCIA, Datos de prueba](docs/REFERENCIA.md#datos-de-prueba).
+
+## Doble ingreso con dos escáneres offline
+
+Dos puertas del evento E4, sin red, aceptan la misma entrada (cada una decide sola con el mismo motor de escaneo de la app). Al volver la red, el servidor registra un ingreso, marca el segundo como duplicado y abre un incidente, que el portal muestra en vivo. Es la salida real de `docker compose exec backend node dist/demo/doble-ingreso.js` con el portal abierto en *Accesos*:
+
+![Doble ingreso con dos escáneres offline](docs/media/doble-ingreso-offline.gif)
 
 ## Cómo verificar los 9 escenarios de la evaluación
 
@@ -178,4 +187,5 @@ Cada decisión, con sus alternativas y su costo, está en [docs/DECISIONES.md](d
 - **Rate limiting en memoria:** correcto con una instancia; con varias réplicas iría a Redis o al balanceador.
 - **Pasarela de pago simulada**, con la misma interfaz idempotente que una real.
 - **Sin notificaciones push:** la app consulta transferencias y lista de espera al abrir la pantalla.
-- **Los flujos de Maestro solo corren en la CI:** el entorno de desarrollo no tenía emulador Android.
+- **Los flujos de Maestro solo corren en la CI** (en verde): el entorno de desarrollo no tenía emulador Android.
+- **Sin despliegue en la nube:** el bonus de despliegue (GCP, Azure o infraestructura propia) se omitió; todo corre con `docker compose`.

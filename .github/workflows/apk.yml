@@ -1,0 +1,56 @@
+name: APK instalable
+
+# Genera el APK de la app (release, firmado con la clave de depuración de React Native) y lo
+# publica en la release "apk" del repositorio, descargable sin iniciar sesión.
+# Se corre a mano desde Actions > "APK instalable" > Run workflow. La URL de la API queda
+# fija dentro del APK:
+#   - Emulador Android en el mismo PC que docker compose: http://10.0.2.2:3000/api/v1 (por defecto)
+#   - Teléfono físico en la misma red: http://<IP-del-PC>:3000/api/v1
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: URL de la API vista desde el teléfono
+        default: http://10.0.2.2:3000/api/v1
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Compilar el APK
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+          ALLOW_CLEARTEXT: "1"
+        run: |
+          npm ci
+          npx expo prebuild --platform android --no-install
+          cd android && ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/ticketing.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ticketing-apk
+          path: ticketing.apk
+      - name: Publicar en la release "apk"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API_URL: ${{ inputs.api_url }}
+        run: |
+          NOTES="APK de la app (Android). API: $API_URL. Commit: $GITHUB_SHA. Instrucciones en el README, sección App móvil."
+          gh release view apk >/dev/null 2>&1 || gh release create apk --title "APK de la app" --notes "$NOTES" --prerelease --target "$GITHUB_SHA"
+          gh release edit apk --notes "$NOTES"
+          gh release upload apk ticketing.apk --clobber
