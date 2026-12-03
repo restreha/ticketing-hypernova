@@ -9,26 +9,27 @@ Prueba técnica de Hypernova Labs. El proyecto tiene cuatro piezas:
 
 > **Video de demostración:** _(enlace pendiente)_
 >
-> **Dataset:** `data/datos-prueba-ticketing.json` es **provisional**: no se entregó el archivo oficial y este es un equivalente propio. El seed lee la estructura descrita en [Datos de prueba](#datos-de-prueba). Si el oficial tiene otra forma, solo cambia `backend/src/seed/seed.ts`.
+> **Dataset:** `data/datos-prueba-ticketing.json` es el archivo oficial entregado con la prueba, sin modificar. Se importa solo al arrancar; ver [Datos de prueba](#datos-de-prueba).
 
 ## Contenido
 
 1. [Arranque rápido](#arranque-rápido)
 2. [Credenciales de prueba](#credenciales-de-prueba)
-3. [Arquitectura](#arquitectura)
-4. [Los cuatro invariantes y cómo se garantizan](#los-cuatro-invariantes-y-cómo-se-garantizan)
-5. [Reglas de negocio](#reglas-de-negocio)
-6. [API](#api)
-7. [Disponibilidad, caché y consistencia](#disponibilidad-caché-y-consistencia)
-8. [Base de datos: índices y EXPLAIN](#base-de-datos-índices-y-explain)
-9. [Prueba de carga](#prueba-de-carga)
-10. [Pruebas automatizadas](#pruebas-automatizadas)
-11. [App móvil](#app-móvil)
-12. [Portal web](#portal-web)
-13. [Variables de entorno](#variables-de-entorno)
-14. [Seguridad](#seguridad)
-15. [Observabilidad](#observabilidad)
-16. [Decisiones y lo que quedó fuera](#decisiones-y-lo-que-quedó-fuera)
+3. [Datos de prueba](#datos-de-prueba)
+4. [Arquitectura](#arquitectura)
+5. [Los cuatro invariantes y cómo se garantizan](#los-cuatro-invariantes-y-cómo-se-garantizan)
+6. [Reglas de negocio](#reglas-de-negocio)
+7. [API](#api)
+8. [Disponibilidad, caché y consistencia](#disponibilidad-caché-y-consistencia)
+9. [Base de datos: índices y EXPLAIN](#base-de-datos-índices-y-explain)
+10. [Prueba de carga](#prueba-de-carga)
+11. [Pruebas automatizadas](#pruebas-automatizadas)
+12. [App móvil](#app-móvil)
+13. [Portal web](#portal-web)
+14. [Variables de entorno](#variables-de-entorno)
+15. [Seguridad](#seguridad)
+16. [Observabilidad](#observabilidad)
+17. [Decisiones y lo que quedó fuera](#decisiones-y-lo-que-quedó-fuera)
 
 ## Arranque rápido
 
@@ -59,17 +60,55 @@ La app móvil se ejecuta aparte con Expo; ver [App móvil](#app-móvil).
 
 ## Credenciales de prueba
 
+Todas vienen del dataset oficial.
+
 | Rol | Email | Contraseña | Para qué |
 |---|---|---|---|
-| admin | `admin@hypernova.test` | `Admin#Ticketing2026` | Portal; ve todos los eventos |
-| organizador | `organizador@hypernova.test` | `Organiza#2026` | Portal; dueño de Festival, Último Cupo y Noche de Prueba |
-| organizador 2 | `organizador2@hypernova.test` | `Organiza2#2026` | Portal; solo ve "Concierto en el Canal". Sirve para comprobar el aislamiento entre organizadores |
-| staff | `staff.norte@hypernova.test` | `Staff#Norte2026` | App, modo escáner |
-| staff | `staff.sur@hypernova.test` | `Staff#Sur2026` | App, modo escáner (segunda puerta) |
-| asistente | `ana@asistente.test`, `beto@asistente.test`, `carla@asistente.test` | `Asistente#2026` | App; Ana y Beto ya tienen compras |
-| carga | `comprador001@carga.test` … `comprador250@carga.test` | `Carga#2026` | Los usa k6 |
+| admin | `admin@ticketing.test` | `Admin2026!` | Portal; ve todos los eventos |
+| organizador | `org.istmo@ticketing.test` | `Organizador2026!` | Producciones Istmo: E1, E4 (Rock en el Casco), E7 |
+| organizador | `org.canal@ticketing.test` | `Organizador2026!` | Canal Live: E2, E5, E8 |
+| organizador | `org.pacifico@ticketing.test` | `Organizador2026!` | Pacífico Eventos: E3, E6, E9 |
+| staff | `staff1@ticketing.test` … `staff12@ticketing.test` | `Staff2026!` | App, modo escáner. `staff1` y `staff4` están asignados a E4 |
+| asistente | `asistente1@correo.test` … `asistente600@correo.test` | `Asistente2026!` | App. Ver los casos borde abajo |
 
 Estas contraseñas son datos de prueba públicos, no secretos del sistema.
+
+## Datos de prueba
+
+El backend importa `data/datos-prueba-ticketing.json` en el primer arranque ([`backend/src/seed/seed.ts`](backend/src/seed/seed.ts)):
+
+- 616 usuarios, 9 eventos, 19 zonas, 57 fases de precio, 28 puertas;
+- 1.849 compras, 3.899 entradas, 176 transferencias, 1.762 ingresos y 320 reservas vencidas.
+
+**Es idempotente.** Corre en una sola transacción con advisory lock y queda registrada en `seed_imports`. Reiniciar no duplica nada, y si algo falla a la mitad no queda nada a medias. Al terminar compara lo importado con `meta.conteos` y aborta si no coincide.
+
+**Ids.** El dataset usa enteros que se repiten entre listas: el asistente 101 no es el admin 101. Cada registro recibe un UUID determinista derivado de su tipo y su id. El id de cada entrada queda además en `tickets.external_ref`, así que en el portal se busca como `#5`.
+
+**Fechas.** El dataset describe el mundo visto desde `meta.referencia_temporal` (2026-09-01). Al importar, todas las fechas se corren la misma cantidad de **días enteros**: los que hay entre esa referencia y el día en que se corre. Así el escenario es el mismo cualquier día que se evalúe:
+
+- E1 a E3 finalizados;
+- E4 a E7 en venta, con la zona General de E4 con exactamente 50 cupos;
+- E8 y E9 todavía sin abrir la venta.
+
+Se conservan el orden, las duraciones y la hora del día. El corrimiento aplicado queda en `seed_imports.time_shift`, y `SEED_TIME_SHIFT=none` lo desactiva.
+
+**Estados.** `pagada` y `transferida` pasan a `valid`, `usada` a `used` y `reembolsada` a `refunded`. Una entrada transferida queda con `version = 2` y su revocación `superseded`, así que el código del dueño anterior ya no sirve. El estado del evento (finalizado, en venta, próximo) no se guarda: se calcula con las fechas y las fases, y la API lo devuelve como `salesState`.
+
+**Disponibilidad.** El dataset no la trae; se calcula como aforo menos entradas no reembolsadas, igual que indica `meta.nota`.
+
+**Casos borde de `meta.casos_borde`.** Cada uno tiene una prueba en `backend/test/e2e/dataset.e2e.ts`.
+
+| Caso | Dónde verlo | Resultado |
+|---|---|---|
+| Zona con las últimas 50 (E4 "Rock en el Casco", General, 500 de aforo) | Cartelera de la app y portal; `TARGET=seed` en k6 | 200 compradores concurrentes = exactamente 50 vendidas |
+| Entrada usada #5 (E1, de `asistente464@correo.test`) | Portal, E1 > Entradas, buscar `#5` | Reembolsar o transferir = `409 TICKET_ALREADY_USED` |
+| Transferencia pendiente #176 (de `asistente12` a `asistente1`, E6) | App con `asistente1@correo.test` > Transferencias | Al aceptarla la entrada pasa a versión 2 y el código anterior queda revocado |
+| Límite por cuenta alcanzado (`asistente77@correo.test`, E5, límite 4) | App, reservar en "Stand-up Doble Funcion" | `409 TICKET_LIMIT_REACHED` |
+| Evento de otro organizador (`org.istmo` y E5) | Portal con `org.istmo@ticketing.test` | E5 no aparece; por URL o API responde 404 |
+
+**Staff por organizador.** En el dataset cada staff pertenece a un organizador (`staff.organizador_id`). Un organizador solo ve y asigna su propio staff. Asignar staff de otro responde `422 STAFF_OTHER_ORGANIZER`.
+
+**Cuentas inactivas.** `activo: false` impide iniciar sesión y corta las sesiones abiertas en el siguiente request.
 
 ## Arquitectura
 
@@ -355,12 +394,12 @@ Un organizador que pide un evento ajeno recibe **404**, no 403, para no revelar 
 ```bash
 docker compose up -d
 docker compose --profile loadtest run --rm k6                  # evento nuevo con 50 entradas
-TARGET=seed docker compose --profile loadtest run --rm k6      # últimas 50 de 500 de "Último Cupo Fest" (dataset)
+TARGET=seed docker compose --profile loadtest run --rm k6      # las últimas 50 de E4 del dataset (una vez por base limpia)
 ```
 
 Qué hace [`loadtest/last-tickets.js`](loadtest/last-tickets.js):
 
-1. En `setup` inicia sesión con los 200 compradores, para que el login no se mezcle con la medición.
+1. En `setup` registra 200 compradores nuevos, para que el login no se mezcle con la medición. Así no toca cuentas del dataset (algunas ya están en su límite de E4) y se puede repetir sin esperar al rate limit.
 2. Los 200 VUs reservan **a la vez** y pagan si obtuvieron cupo.
 3. En `teardown` consulta las ventas reales del evento en el backend.
 
@@ -368,14 +407,12 @@ La corrida falla si las vendidas no son exactamente 50, si hay un solo 5xx o si 
 
 | Corrida | Vendidas | 409 SOLD_OUT | 5xx | Reserva p50 / p95 | Pago p50 / p95 |
 |---|---|---|---|---|---|
-| [Evento nuevo](loadtest/results/2026-12-02-evento-nuevo.md) | **50** | 150 | 0 | 611 / 681 ms | 451 / 653 ms |
-| [Dataset, "Último Cupo"](loadtest/results/2026-12-02-dataset-ultimo-cupo.md) | **50** | 150 | 0 | 600 / 638 ms | 450 / 603 ms |
+| [Dataset: E4, zona General, últimas 50](loadtest/results/2026-12-02-dataset-E4-ultimas-50.md) | **50** | 150 | 0 | 564 / 608 ms | 425 / 624 ms |
+| [Evento nuevo, justo después](loadtest/results/2026-12-02-evento-nuevo.md) | **50** | 150 | 0 | 633 / 746 ms | 563 / 768 ms |
 
 Medido en un contenedor de 4 vCPU con todo el stack en la misma máquina.
 
 **Cómo leer la latencia.** Los 200 requests llegan en el mismo instante y **todos compiten por la misma fila** (la zona). El bloqueo de esa fila los serializa a propósito: es lo que garantiza el invariante. Cada transacción dura pocos milisegundos, y el p50 de unos 600 ms es el tiempo en cola detrás de los demás. La mayoría de los 150 que no alcanzan cupo se cortan antes, en la lectura sin bloqueo, en cuanto ven la zona agotada. En una venta real, con compradores repartidos en varias zonas y segundos, no hay una fila única tan caliente.
-
-Entre corridas hay que esperar unos 60 s: el `setup` inicia sesión con los mismos usuarios y el rate limit de login (10/min por cuenta) sigue activo. Es el comportamiento esperado del límite.
 
 ## Pruebas automatizadas
 
@@ -386,7 +423,7 @@ cd backend && npm ci && npm test
 # Otra instancia: TEST_ADMIN_DATABASE_URL=postgres://usuario:clave@host:puerto/postgres npm test
 ```
 
-**62 pruebas** en unos 15 s: e2e contra PostgreSQL real a través de la app Nest completa, más unitarias. No se mockea la base: los invariantes dependen de su comportamiento concurrente.
+**75 pruebas** en unos 25 s: e2e contra PostgreSQL real a través de la app Nest completa, más unitarias. No se mockea la base: los invariantes dependen de su comportamiento concurrente.
 
 | Suite | Qué demuestra |
 |---|---|
@@ -397,6 +434,7 @@ cd backend && npm ci && npm test
 | `e2e/scanner` | Doble ingreso desde dos puertas = un ingreso + incidente visible en el portal. Reenviar el lote no duplica. Feed incremental con `used` y `revoked`. Entrada reembolsada aceptada sin sincronizar = incidente. Firma inválida = incidente. Staff no asignado no abre turno. Reporte de accesos |
 | `e2e/offline-doors` | **Invariante 4** con el motor real del teléfono. Dos puertas offline = incidente `double_entry`. Captura vieja expirada. Revocadas rechazadas tras sincronizar. Zona equivocada. Rendimiento del motor |
 | `e2e/auth-security` | Registro, login, rotación de refresh y reuso que revoca la sesión. Logout que invalida el access token. Roles. Aislamiento entre organizadores en cada ruta. Rate limiting de auth y compra. Auditoría append-only incluso para el dueño. Búsqueda del portal |
+| `e2e/dataset` | **Dataset oficial.** Importación con conteos iguales a `meta.conteos`. Idempotencia. Disponibilidad = aforo − vigentes en las 19 zonas. Cartelera con E4 en venta y E8 próximo. Login de cada rol. Cada caso de `meta.casos_borde`. Staff de otro organizador. Búsqueda `#5`. Cuenta desactivada. 200 compradores contra las últimas 50 de E4 |
 | `unit/ticket-token` | Firma y verificación del código. Falsificación, manipulación, expiración y reloj adelantado. Clave de otro teléfono. UTF-8. **Las copias de `shared/` son idénticas** en backend y app |
 | `unit/micro-cache` | TTL y single-flight |
 
@@ -442,19 +480,21 @@ npx expo start            # escanea el QR con Expo Go (SDK 58) o pulsa "a" para 
 
 **Para probar el invariante 4 a mano:**
 
-1. Abre dos teléfonos o emuladores con `staff.norte` y `staff.sur` en "Noche de Prueba del Escáner", en puertas distintas.
+1. Abre dos teléfonos o emuladores con `staff1` y `staff4` en "Rock en el Casco", en puertas distintas.
 2. Ponlos en modo avión.
-3. Escanea la misma entrada de Ana en los dos.
+3. Escanea en los dos la misma entrada de `asistente568@correo.test`, que tiene entradas vigentes de E4.
 4. Quita el modo avión.
 5. Revisa el portal, sección Incidentes.
 
+**Sin dos teléfonos:** `docker compose exec backend node dist/demo/doble-ingreso.js` simula las dos puertas offline con el mismo `ScannerEngine` de la app, contra el stack en marcha. Imprime cada paso y deja el incidente `double_entry` en el portal.
+
 ## Portal web
 
-http://localhost:8080. Entra con `organizador@hypernova.test` o `admin@hypernova.test`.
+http://localhost:8080. Entra con `org.istmo@ticketing.test` o `admin@ticketing.test`.
 
 - **Eventos:** crear con zonas, fases de precio y puertas. Editar aforo, fases, puertas y staff asignado.
 - **Ventas:** por zona y fase, con ingresos brutos, reembolsos e ingresos netos.
-- **Entradas:** búsqueda por nombre, email o id, filtro por estado, y reembolsar o anular con motivo obligatorio.
+- **Entradas:** búsqueda por nombre, email, id o `#id` del dataset, filtro por estado, y reembolsar o anular con motivo obligatorio.
 - **Accesos:** ingresos por puerta y hora, cuántos están dentro y el estado de cada dispositivo (última sincronización, pendientes reportados).
 - **Incidentes:** doble ingreso, firma inválida, escáner desincronizado, pico de compras y entrada después de revocar. Se pueden resolver con una nota.
 - **Auditoría:** cada acción administrativa con autor, fecha, entidad, detalles y `requestId`. Es de solo lectura.
@@ -472,6 +512,7 @@ En compose **no hay que definir ninguna**. Todas tienen un valor por defecto raz
 | `DATABASE_URL`, `MIGRATION_DATABASE_URL` | — | Alternativa a `DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_OWNER_USER` |
 | `DB_POOL_MAX` | 20 | |
 | `MIGRATE_ON_BOOT`, `SEED_ON_BOOT`, `SEED_FILE` | true, true, `/data/datos-prueba-ticketing.json` | |
+| `SEED_TIME_SHIFT` | auto | `none` importa las fechas tal cual vienen en el dataset |
 | `RESERVATION_TTL_SEC` | 600 | Duración de la reserva |
 | `EXPIRY_SWEEP_INTERVAL_MS` | 5000 | Frecuencia del job de expiración |
 | `IDEMPOTENCY_TTL_HOURS` | 24 | Retención de claves de idempotencia |
@@ -530,4 +571,5 @@ El detalle de cada decisión, con alternativas y costos, está en [docs/DECISION
 - Lista de espera (bonus).
 - Pruebas E2E en dispositivo con Detox o Maestro. La lógica crítica del escáner sí está probada, porque es el mismo `ScannerEngine` que corre en el teléfono.
 - **No se ha probado todavía en un dispositivo físico.** Compila y empaqueta (`expo export`), pero falta la verificación manual en un teléfono.
+- **Fechas del dataset corridas** al día en que se importa, en días enteros. Así el escenario descrito en `referencia_temporal` se mantiene el día que se evalúe.
 - **Cambio de teléfono:** ligar la entrada a un teléfono nuevo invalida el anterior. Si el asistente alterna entre dos teléfonos, cada cambio sube la versión. Es intencional: una entrada vale en un solo teléfono a la vez.

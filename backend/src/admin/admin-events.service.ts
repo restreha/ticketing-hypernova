@@ -23,7 +23,11 @@ export class AdminEventsService {
 
   async list(user: AuthUser) {
     const rows = await this.db.query(
-      `SELECT e.id, e.name, e.venue, e.starts_at, e.ends_at, e.status, e.organizer_id, u.full_name AS organizer_name,
+      `SELECT e.id, e.name, e.venue, e.starts_at, e.ends_at, e.status, e.organizer_id, e.external_ref, u.full_name AS organizer_name,
+              CASE WHEN e.ends_at <= now() THEN 'ended'
+                   WHEN EXISTS (SELECT 1 FROM zones zz JOIN price_phases p ON p.zone_id = zz.id WHERE zz.event_id = e.id AND tstzrange(p.starts_at, p.ends_at) @> now()) THEN 'on_sale'
+                   WHEN EXISTS (SELECT 1 FROM zones zz JOIN price_phases p ON p.zone_id = zz.id WHERE zz.event_id = e.id AND p.starts_at > now()) THEN 'upcoming'
+                   ELSE 'closed' END AS sales_state,
               COALESCE(SUM(z.capacity), 0)::int AS capacity, COALESCE(SUM(z.sold), 0)::int AS sold, COALESCE(SUM(z.reserved), 0)::int AS reserved
          FROM events e
          JOIN users u ON u.id = e.organizer_id
@@ -35,7 +39,7 @@ export class AdminEventsService {
     );
     return {
       items: rows.map((e) => ({
-        id: e.id, name: e.name, venue: e.venue, startsAt: e.starts_at, endsAt: e.ends_at, status: e.status,
+        id: e.id, name: e.name, venue: e.venue, startsAt: e.starts_at, endsAt: e.ends_at, status: e.status, salesState: e.sales_state, code: e.external_ref,
         organizer: { id: e.organizer_id, name: e.organizer_name }, capacity: e.capacity, sold: e.sold, reserved: e.reserved,
       })),
     };
@@ -195,8 +199,14 @@ export class AdminEventsService {
   async assignStaff(user: AuthUser, eventId: string, email: string, requestId?: string) {
     await this.db.tx(async (c) => {
       await this.access.assertCanManage(user, eventId, c);
-      const s = (await c.query(`SELECT id, role FROM users WHERE email = $1`, [email])).rows[0];
+      const s = (await c.query(`SELECT id, role, organizer_id FROM users WHERE email = $1`, [email])).rows[0];
       if (!s || s.role !== 'staff') throw Errors.unprocessable('NOT_STAFF', 'No existe un usuario staff con ese correo');
+      // El staff pertenece a un organizador: solo trabaja en eventos de ese organizador.
+      // Staff sin organizador (creado por un admin) sirve para cualquier evento.
+      const ev = (await c.query(`SELECT organizer_id FROM events WHERE id = $1`, [eventId])).rows[0];
+      if (s.organizer_id && s.organizer_id !== ev.organizer_id) {
+        throw Errors.unprocessable('STAFF_OTHER_ORGANIZER', 'Ese staff pertenece a otro organizador');
+      }
       await c.query(`INSERT INTO event_staff (event_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [eventId, s.id]);
       await this.audit.record(c, user, { action: 'staff.assign', entityType: 'user', entityId: s.id, eventId, details: { email } }, requestId);
     });
@@ -212,8 +222,14 @@ export class AdminEventsService {
     return this.detail(user, eventId);
   }
 
-  async staffUsers() {
-    const rows = await this.db.query(`SELECT id, email, full_name FROM users WHERE role = 'staff' ORDER BY full_name LIMIT 500`);
+  /** Staff disponible: el admin ve todo; un organizador, el suyo y el staff sin organizador. */
+  async staffUsers(user: AuthUser) {
+    const rows = await this.db.query(
+      `SELECT id, email, full_name FROM users
+        WHERE role = 'staff' AND active AND ($1::uuid IS NULL OR organizer_id IS NULL OR organizer_id = $1)
+        ORDER BY full_name LIMIT 500`,
+      [user.role === 'admin' ? null : user.id],
+    );
     return { items: rows.map((u) => ({ id: u.id, email: u.email, fullName: u.full_name })) };
   }
 

@@ -56,6 +56,9 @@ export default function EventDetail() {
         <T muted>{when(ev.startsAt)} · {ev.venue}</T>
         {ev.description ? <T>{ev.description}</T> : null}
         <T muted size={13}>Máximo {ev.maxTicketsPerUser} entradas por cuenta. Reembolsos hasta {when(ev.refundDeadline)}.</T>
+        {ev.salesState === 'upcoming' && ev.salesOpenAt ? (
+          <Card style={{ borderColor: t.warn, borderWidth: 1 }}><T color={t.warn} bold>La venta abre el {when(ev.salesOpenAt)}</T></Card>
+        ) : null}
         <T bold>Elige una zona</T>
         {ev.zones.map((z: any) => {
           const selected = z.id === zoneId;

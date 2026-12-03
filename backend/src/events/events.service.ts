@@ -119,7 +119,21 @@ export class EventsService {
       endsAt: e.ends_at,
       refundDeadline: e.refund_deadline,
       maxTicketsPerUser: e.max_tickets_per_user,
+      ...salesState(e.ends_at, zones.get(e.id) ?? []),
       zones: zones.get(e.id) ?? [],
     };
   }
+}
+
+/**
+ * Estado de venta derivado de fechas y fases (no se guarda, así nunca queda desactualizado):
+ * on_sale (alguna zona tiene fase vigente), upcoming (la venta abre en salesOpenAt),
+ * closed (ya no hay fases por delante) o ended (el evento terminó).
+ */
+export function salesState(endsAt: Date | string, zones: Pick<ZoneAvailability, 'currentPhase' | 'phases'>[], now = new Date()) {
+  const starts = zones.flatMap((z) => z.phases.map((p) => new Date(p.startsAt).getTime())).filter((t) => t > now.getTime());
+  const salesOpenAt = starts.length ? new Date(Math.min(...starts)).toISOString() : null;
+  if (new Date(endsAt) <= now) return { salesState: 'ended' as const, salesOpenAt: null };
+  if (zones.some((z) => z.currentPhase)) return { salesState: 'on_sale' as const, salesOpenAt: null };
+  return salesOpenAt ? { salesState: 'upcoming' as const, salesOpenAt } : { salesState: 'closed' as const, salesOpenAt: null };
 }

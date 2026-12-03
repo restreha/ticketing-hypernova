@@ -1,4 +1,4 @@
-import { IsEmail, IsIn, IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
 
 export class RegisterDto {
   @IsEmail()
@@ -36,4 +36,9 @@ export class CreateUserDto extends RegisterDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  /** Solo admin, solo para staff: organizador al que pertenece. */
+  @IsOptional()
+  @IsUUID()
+  organizerId?: string;
 }

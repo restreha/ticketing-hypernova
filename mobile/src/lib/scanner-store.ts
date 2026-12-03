@@ -155,7 +155,8 @@ export class ScannerSession {
         timeoutMs: 30000,
         body: {
           deviceId: this.shift.deviceId,
-          pendingCount: this.pending,
+          // Lo que quedará pendiente en el teléfono cuando este lote se confirme.
+          pendingCount: Math.max(0, this.pending - batch.length),
           scans: batch.map((s) => ({
             id: s.id, shiftId: s.shift_id, ticketId: s.ticket_id ?? undefined, ticketVersion: s.ticket_version ?? undefined, result: s.result, scannedAt: s.scanned_at,
           })),

@@ -64,7 +64,9 @@ export class AdminOpsService {
     const cur = decodeCursor(params.cursor);
     const raw = params.q?.trim() ?? '';
     const byId = UUID_RE.test(raw) ? raw : null;
-    const q = raw && !byId ? `%${raw.replace(/[\\%_]/g, '\\$&')}%` : null;
+    // "#5" = id de la entrada en el dataset (tickets.external_ref).
+    const byRef = /^#\d{1,9}$/.test(raw) ? raw.slice(1) : null;
+    const q = raw && !byId && !byRef ? `%${raw.replace(/[\\%_]/g, '\\$&')}%` : null;
     // Con texto: primero las personas que coinciden (índices GIN de trigramas sobre users), luego sus
     // entradas por tickets_owner_idx y tickets_purchaser_idx (UNION). Sin texto: recorrido por
     // tickets_event_created_idx con cursor. Ver docs/EXPLAIN.md, consultas 1a/1b/2.
@@ -80,10 +82,11 @@ export class AdminOpsService {
                     SELECT x.id FROM m JOIN tickets x ON x.purchaser_id = m.id WHERE x.event_id = $1) h ON h.id = t.id`;
     }
     if (byId) where.push(`t.id = ${arg(byId)}::uuid`);
+    if (byRef) where.push(`t.external_ref = ${arg(byRef)}`);
     if (params.status) where.push(`t.status = ${arg(params.status)}::ticket_status`);
     if (cur) where.push(`(t.created_at, t.id) < (${arg(cur.t)}::timestamptz, ${arg(cur.id)}::uuid)`);
     const rows = await this.db.query(
-      `SELECT t.id, t.status, t.version, t.price_cents, t.created_at, t.used_at,
+      `SELECT t.id, t.external_ref, t.status, t.version, t.price_cents, t.created_at, t.used_at,
               z.name AS zone_name, o.email AS owner_email, o.full_name AS owner_name, p.email AS purchaser_email, p.full_name AS purchaser_name
          FROM tickets t
          ${hits}
@@ -97,7 +100,7 @@ export class AdminOpsService {
     );
     return page(
       rows.map((t) => ({
-        id: t.id, status: t.status, version: t.version, priceCents: t.price_cents, createdAt: t.created_at, usedAt: t.used_at, zone: t.zone_name,
+        id: t.id, ref: t.external_ref, status: t.status, version: t.version, priceCents: t.price_cents, createdAt: t.created_at, usedAt: t.used_at, zone: t.zone_name,
         owner: { email: t.owner_email, name: t.owner_name }, purchaser: { email: t.purchaser_email, name: t.purchaser_name },
       })),
       limit,
@@ -250,10 +253,12 @@ export class AdminOpsService {
 
   // ------------------------------------------------------------------ usuarios
   /** admin crea cualquier rol; organizer solo staff. Queda en auditoría. */
-  async createUser(user: AuthUser, dto: { email: string; password: string; fullName: string; role: Role }, requestId?: string) {
+  async createUser(user: AuthUser, dto: { email: string; password: string; fullName: string; role: Role; organizerId?: string }, requestId?: string) {
     if (user.role !== 'admin' && dto.role !== 'staff') throw Errors.forbidden('Un organizador solo puede crear cuentas de staff');
     return this.db.tx(async (c) => {
-      const u = await this.auth.register(dto.email, dto.password, dto.fullName, dto.role, c);
+      // Staff creado por un organizador queda ligado a él; un admin puede indicar el organizador.
+      const organizerId = dto.role !== 'staff' ? null : user.role === 'admin' ? (dto.organizerId ?? null) : user.id;
+      const u = await this.auth.register(dto.email, dto.password, dto.fullName, dto.role, c, organizerId);
       await this.audit.record(c, user, { action: 'user.create', entityType: 'user', entityId: u.id, details: { email: u.email, role: u.role } }, requestId);
       return { user: u };
     });

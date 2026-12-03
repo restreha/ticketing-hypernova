@@ -75,8 +75,8 @@ export class AdminController {
   }
 
   @Get('staff-users')
-  staffUsers() {
-    return this.events.staffUsers();
+  staffUsers(@CurrentUser() u: AuthUser) {
+    return this.events.staffUsers(u);
   }
 
   @Post('users')

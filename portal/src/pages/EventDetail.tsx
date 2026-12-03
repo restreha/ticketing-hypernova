@@ -19,16 +19,16 @@ export function EventDetailPage() {
             {ev.venue} · {dt(ev.startsAt)} → {dt(ev.endsAt)} · reembolsos hasta {dt(ev.refundDeadline)} · máx. {ev.maxTicketsPerUser} por cuenta
           </div>
         </div>
-        <Badge kind={ev.status}>{ev.status}</Badge>
+        <Badge kind={ev.status}>{({ published: 'publicado', draft: 'borrador', cancelled: 'cancelado' } as Record<string, string>)[ev.status] ?? ev.status}</Badge>
       </div>
       <nav className="tabs">
-        <NavLink to="sales">Ventas</NavLink>
-        <NavLink to="tickets">Entradas</NavLink>
-        <NavLink to="access">Accesos</NavLink>
-        <NavLink to="config">Configuración</NavLink>
+        <NavLink to={`/events/${ev.id}/sales`}>Ventas</NavLink>
+        <NavLink to={`/events/${ev.id}/tickets`}>Entradas</NavLink>
+        <NavLink to={`/events/${ev.id}/access`}>Accesos</NavLink>
+        <NavLink to={`/events/${ev.id}/config`}>Configuración</NavLink>
       </nav>
       <Routes>
-        <Route index element={<Navigate to="sales" replace />} />
+        <Route index element={<Navigate to={`/events/${ev.id}/sales`} replace />} />
         <Route path="sales" element={<SalesTab id={ev.id} />} />
         <Route path="tickets" element={<TicketsTab id={ev.id} />} />
         <Route path="access" element={<AccessTab id={ev.id} />} />
@@ -42,7 +42,12 @@ export function EventDetailPage() {
 function SalesTab({ id }: { id: string }) {
   const { data, error, reload } = useResource<any>(`/admin/events/${id}/sales`, 2000);
   if (!data) return error ? <ErrorBox error={error} onRetry={reload} /> : <Loading />;
-  const maxQ = Math.max(1, ...data.reservationsPerMinute.map((r: any) => r.quantity));
+  // 60 casillas fijas (una por minuto) para que una sola ráfaga no ocupe todo el ancho.
+  const byMinute = new Map<number, number>(data.reservationsPerMinute.map((r: any) => [new Date(r.minute).getTime(), r.quantity]));
+  const lastMinute = Math.floor(Date.now() / 60_000) * 60_000;
+  const minutes = Array.from({ length: 60 }, (_, i) => { const t = lastMinute - (59 - i) * 60_000; return { minute: t, quantity: byMinute.get(t) ?? 0 }; });
+  const maxQ = Math.max(1, ...minutes.map((r) => r.quantity));
+  const totalQ = minutes.reduce((a, r) => a + r.quantity, 0);
   return (
     <div className="stack">
       <div className="stats">
@@ -71,11 +76,14 @@ function SalesTab({ id }: { id: string }) {
         {data.reservationsPerMinute.length === 0 ? (
           <Empty>Sin reservas en la última hora.</Empty>
         ) : (
+          <>
           <div className="spark">
-            {data.reservationsPerMinute.map((r: any) => (
-              <div key={r.minute} className="spark-bar" style={{ height: `${(r.quantity / maxQ) * 100}%` }} title={`${new Date(r.minute).toLocaleTimeString('es-PA')}: ${r.quantity}`} />
+            {minutes.map((r) => (
+              <div key={r.minute} className={r.quantity ? 'spark-bar' : 'spark-bar spark-empty'} style={{ height: r.quantity ? `${(r.quantity / maxQ) * 100}%` : undefined }} title={`${new Date(r.minute).toLocaleTimeString('es-PA')}: ${r.quantity}`} />
             ))}
           </div>
+          <div className="small muted spark-axis"><span>hace 60 min</span><span>{totalQ} en la última hora · máx. {maxQ}/min</span><span>ahora</span></div>
+          </>
         )}
         <div className="small muted">Estados de entradas: {Object.entries(data.ticketsByStatus).map(([k, v]) => `${TICKET_STATUS[k] ?? k}: ${v}`).join(' · ') || '—'}</div>
       </div>
@@ -98,7 +106,7 @@ function TicketsTab({ id }: { id: string }) {
   return (
     <div className="stack">
       <form className="row" onSubmit={(e) => { e.preventDefault(); setPages([]); setCursor(null); setQuery({ q, status }); }}>
-        <input placeholder="Buscar por correo, nombre o id de entrada" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
+        <input placeholder="Buscar por correo, nombre, id o #id del dataset (ej. #5)" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">Todos los estados</option>
           {Object.entries(TICKET_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -112,7 +120,7 @@ function TicketsTab({ id }: { id: string }) {
           <tbody>
             {rows.map((t: any) => (
               <tr key={t.id}>
-                <td className="mono small">{t.id.slice(0, 8)}… <span className="muted">v{t.version}</span></td>
+                <td className="mono small">{t.ref ? <b>#{t.ref} </b> : null}{t.id.slice(0, 8)}… <span className="muted">v{t.version}</span></td>
                 <td>{t.zone}</td>
                 <td>{t.owner.name}<div className="small muted">{t.owner.email}</div></td>
                 <td className="small">{t.purchaser.email}</td>

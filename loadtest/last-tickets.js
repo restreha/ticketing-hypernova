@@ -12,10 +12,12 @@ import exec from 'k6/execution';
 const API = __ENV.API_URL || 'http://localhost:3000/api/v1';
 const BUYERS = Number(__ENV.BUYERS || 200);
 const TICKETS = Number(__ENV.TICKETS || 50);
-const ORGANIZER_EMAIL = __ENV.ORGANIZER_EMAIL || 'organizador@hypernova.test';
-const ORGANIZER_PASSWORD = __ENV.ORGANIZER_PASSWORD || 'Organiza#2026';
-const BUYER_PATTERN = __ENV.BUYER_PATTERN || 'comprador{n}@carga.test';
-const BUYER_PASSWORD = __ENV.BUYER_PASSWORD || 'Carga#2026';
+// Organizador del dataset oficial dueño de "Rock en el Casco" (E4).
+const ORGANIZER_EMAIL = __ENV.ORGANIZER_EMAIL || 'org.istmo@ticketing.test';
+const ORGANIZER_PASSWORD = __ENV.ORGANIZER_PASSWORD || 'Organizador2026!';
+// Caso borde del dataset: evento E4, zona "General", 500 de aforo, 50 restantes.
+const SEED_EVENT_CODE = __ENV.SEED_EVENT_CODE || 'E4';
+const SEED_ZONE_NAME = __ENV.SEED_ZONE_NAME || 'General';
 const RESULTS_DIR = __ENV.RESULTS_DIR || '/loadtest/results';
 
 const reserveTime = new Trend('reserve_duration', true);
@@ -50,16 +52,19 @@ export function setup() {
   if (org.status !== 200) throw new Error(`login organizador: ${org.status} ${org.body}`);
   const orgToken = org.json('accessToken');
 
-  const tokens = loginBuyers();
+  const tokens = registerBuyers();
 
-  // TARGET=seed: usa el evento de la semilla "Último Cupo Fest" (450 de 500 ya vendidas).
-  // Solo sirve una vez por base de datos limpia, porque después queda agotado.
+  // TARGET=seed: la zona del dataset con las últimas 50 (E4 "Rock en el Casco", General,
+  // 450 de 500 vendidas). Solo sirve una vez por base limpia: después queda agotada.
   if (__ENV.TARGET === 'seed') {
     const list = http.get(`${API}/admin/events`, headers(orgToken)).json('items');
-    const ev = list.find((e) => e.name === 'Último Cupo Fest');
-    if (!ev) throw new Error('no existe el evento de la semilla');
-    const detail = http.get(`${API}/admin/events/${ev.id}`, headers(orgToken));
-    return { eventId: ev.id, zoneId: detail.json('zones.0.id'), orgToken, tokens };
+    const ev = list.find((e) => e.code === SEED_EVENT_CODE);
+    if (!ev) throw new Error(`no existe el evento ${SEED_EVENT_CODE} del dataset`);
+    const pub = http.get(`${API}/events/${ev.id}`).json();
+    const zone = pub.zones.find((z) => z.name === SEED_ZONE_NAME);
+    if (!zone || !zone.currentPhase) throw new Error(`la zona ${SEED_ZONE_NAME} no está en venta`);
+    if (zone.available !== TICKETS) throw new Error(`la zona tiene ${zone.available} disponibles y se esperaban ${TICKETS}; reinicia con "docker compose down -v"`);
+    return { eventId: ev.id, zoneId: zone.id, priceCents: zone.currentPhase.priceCents, orgToken, tokens };
   }
 
   // Por defecto: evento NUEVO en cada corrida con exactamente TICKETS entradas: reproducible.
@@ -80,21 +85,23 @@ export function setup() {
     headers(orgToken),
   );
   if (ev.status !== 201) throw new Error(`crear evento: ${ev.status} ${ev.body}`);
-  return { eventId: ev.json('id'), zoneId: ev.json('zones.0.id'), orgToken, tokens };
+  return { eventId: ev.json('id'), zoneId: ev.json('zones.0.id'), priceCents: 2500, orgToken, tokens };
 }
 
-// Inicia sesión de los compradores ANTES de la carrera (en lotes paralelos) para que la
-// medición sea solo reservar + pagar.
-function loginBuyers() {
+// Registra compradores NUEVOS antes de la carrera (en lotes paralelos), así la medición es
+// solo reservar + pagar, ninguna cuenta del dataset se toca (algunas ya están en su límite
+// por evento) y se puede repetir la corrida sin esperar al rate limit de login.
+function registerBuyers() {
+  const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
   const tokens = [];
   for (let start = 1; start <= BUYERS; start += 20) {
     const reqs = [];
     for (let n = start; n < start + 20 && n <= BUYERS; n++) {
-      const email = BUYER_PATTERN.replace('{n}', String(n).padStart(3, '0'));
-      reqs.push(['POST', `${API}/auth/login`, json({ email, password: BUYER_PASSWORD }), { headers: { 'Content-Type': 'application/json' } }]);
+      const body = { email: `k6-${run}-${n}@carga.test`, password: `Carga-${run}-${n}`, fullName: `Comprador de carga ${n}` };
+      reqs.push(['POST', `${API}/auth/register`, json(body), { headers: { 'Content-Type': 'application/json' } }]);
     }
     for (const r of http.batch(reqs)) {
-      if (r.status !== 200) throw new Error(`login comprador: ${r.status} ${r.body}`);
+      if (r.status !== 201) throw new Error(`registro comprador: ${r.status} ${r.body}`);
       tokens.push(r.json('accessToken'));
     }
   }
@@ -117,7 +124,7 @@ export default function (data) {
   const p = http.post(`${API}/reservations/${r.json('reservation.id')}/pay`, json({ paymentToken: 'tok_visa', amountCents: 1 }), headers(token, { 'Idempotency-Key': uuid() }));
   payTime.add(p.timings.duration);
   if (p.status >= 500) serverErrors.add(1);
-  if (check(p, { 'pago 201': (x) => x.status === 201, 'cobra el precio real (2500)': (x) => x.json('payment.amountCents') === 2500 })) {
+  if (check(p, { 'pago 201': (x) => x.status === 201, 'cobra el precio del servidor, no el enviado': (x) => x.json('payment.amountCents') === data.priceCents })) {
     sold.add(p.json('tickets').length);
   } else {
     unexpected.add(1);
@@ -126,7 +133,7 @@ export default function (data) {
 
 export function teardown(data) {
   const s = http.get(`${API}/admin/events/${data.eventId}/sales`, headers(data.orgToken));
-  const z = s.json('zones.0');
+  const z = s.json('zones').find((x) => x.id === data.zoneId);
   console.log(`RESULTADO EN BASE DE DATOS -> aforo=${z.capacity} vendidas=${z.sold} reservadas=${z.reserved} disponibles=${z.available}`);
   // Nunca más vendidas que el aforo, y el aforo completo vendido (sin reservas colgadas).
   check(s, { 'la base registra vendidas == aforo, 0 reservadas, 0 disponibles': () => z.sold === z.capacity && z.reserved === 0 && z.available === 0 });

@@ -86,6 +86,8 @@ button:disabled { opacity: 0.6; cursor: default; }
 .dot.free { background: var(--free); border: 1px solid var(--border); }
 .spark { display: flex; align-items: flex-end; gap: 2px; height: 80px; margin-bottom: 8px; }
 .spark-bar { flex: 1; background: var(--sold); border-radius: 2px 2px 0 0; min-height: 2px; }
+.spark-empty { background: var(--free); }
+.spark-axis { display: flex; justify-content: space-between; margin-bottom: 8px; }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
 .tabs a { padding: 8px 14px; color: var(--muted); border-bottom: 2px solid transparent; }
 .tabs a.active { color: var(--text); border-color: var(--accent); }

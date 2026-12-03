@@ -34,7 +34,7 @@ export function IncidentsPage() {
           {data.items.map((i: any) => (
             <div key={i.id} className={`card incident sev-${i.severity}`}>
               <div className="row">
-                <Badge kind={i.severity}>{i.severity}</Badge>
+                <Badge kind={i.severity}>{({ high: 'alta', medium: 'media', low: 'baja' } as Record<string, string>)[i.severity] ?? i.severity}</Badge>
                 <strong>{INCIDENT_KIND[i.kind] ?? i.kind}</strong>
                 <span className="muted small">{i.eventName} · {dt(i.createdAt)}</span>
                 <span style={{ flex: 1 }} />

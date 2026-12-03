@@ -5,7 +5,7 @@ import { Card, Empty, ErrorView, Loading, Screen, T, useTheme } from '../../comp
 import { api, money, when } from '../../lib/api';
 
 interface Zone { id: string; name: string; available: number; capacity: number; currentPhase: { kind: string; priceCents: number } | null }
-interface Ev { id: string; name: string; venue: string; startsAt: string; zones: Zone[] }
+interface Ev { id: string; name: string; venue: string; startsAt: string; salesState?: string; salesOpenAt?: string | null; zones: Zone[] }
 
 export default function Events() {
   const t = useTheme();
@@ -55,7 +55,7 @@ export default function Events() {
                 <T muted>{when(item.startsAt)} · {item.venue}</T>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
                   <T color={available ? t.ok : t.danger}>{available ? `${available} disponibles` : 'Agotado'}</T>
-                  <T bold>{prices.length ? `desde ${money(Math.min(...prices))}` : 'sin venta activa'}</T>
+                  <T bold>{prices.length ? `desde ${money(Math.min(...prices))}` : item.salesOpenAt ? `venta abre ${when(item.salesOpenAt)}` : 'sin venta activa'}</T>
                 </View>
               </Card>
             </Pressable>

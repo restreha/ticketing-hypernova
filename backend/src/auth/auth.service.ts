@@ -30,14 +30,14 @@ export class AuthService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async register(email: string, password: string, fullName: string, role: Role = 'attendee', client?: Queryable) {
+  async register(email: string, password: string, fullName: string, role: Role = 'attendee', client?: Queryable, organizerId: string | null = null) {
     const hash = await hashPassword(password);
     const q = client ?? this.db.pool;
     const res = await q.query(
-      `INSERT INTO users (email, password_hash, full_name, role) VALUES ($1, $2, $3, $4)
+      `INSERT INTO users (email, password_hash, full_name, role, organizer_id) VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (email) DO NOTHING
        RETURNING id, email, full_name, role`,
-      [email.trim(), hash, fullName.trim(), role],
+      [email.trim(), hash, fullName.trim(), role, organizerId],
     );
     if (res.rowCount === 0) throw Errors.conflict('EMAIL_TAKEN', 'Ya existe una cuenta con ese correo');
     const u = res.rows[0];
@@ -45,9 +45,10 @@ export class AuthService {
   }
 
   async login(email: string, password: string, userAgent?: string): Promise<TokenPair> {
-    const user = await this.db.one(`SELECT id, email, full_name, role, password_hash FROM users WHERE email = $1`, [email.trim()]);
+    const user = await this.db.one(`SELECT id, email, full_name, role, password_hash, active FROM users WHERE email = $1`, [email.trim()]);
     const ok = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
-    if (!user || !ok) throw Errors.unauthorized('Correo o contraseña incorrectos');
+    // Cuenta desactivada: misma respuesta que credenciales malas (no se revela el estado).
+    if (!user || !ok || !user.active) throw Errors.unauthorized('Correo o contraseña incorrectos');
     return this.db.tx(async (c) => {
       const s = await c.query(`INSERT INTO sessions (user_id, user_agent) VALUES ($1, $2) RETURNING id`, [user.id, userAgent?.slice(0, 200) ?? null]);
       return this.issue(c, s.rows[0].id, { id: user.id, email: user.email, fullName: user.full_name, role: user.role });
@@ -75,7 +76,8 @@ export class AuthService {
         throw Errors.unauthorized('Refresh token inválido o expirado');
       }
       const sessionId = used.rows[0].session_id;
-      const u = (await c.query(`SELECT u.id, u.email, u.full_name, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = $1`, [sessionId])).rows[0];
+      const u = (await c.query(`SELECT u.id, u.email, u.full_name, u.role, u.active FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = $1`, [sessionId])).rows[0];
+      if (!u.active) throw Errors.unauthorized('La cuenta está desactivada');
       return this.issue(c, sessionId, { id: u.id, email: u.email, fullName: u.full_name, role: u.role });
     }).then((r) => {
       if (!r) throw Errors.unauthorized('Refresh token reutilizado: la sesión fue revocada');

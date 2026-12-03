@@ -38,7 +38,7 @@ export class AuthGuard implements CanActivate {
     }
     const row = await this.db.one<{ id: string; email: string; role: Role }>(
       `SELECT u.id, u.email, u.role FROM sessions s JOIN users u ON u.id = s.user_id
-        WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL`,
+        WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND u.active`,
       [payload.sid, payload.sub],
     );
     if (!row) {

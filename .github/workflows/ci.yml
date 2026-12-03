@@ -91,7 +91,7 @@ jobs:
         run: |
           curl -fsS localhost:3000/ready
           curl -fsS localhost:8080/ >/dev/null
-          curl -fsS localhost:8080/api/v1/events | grep -q "Festival Hypernova"
+          curl -fsS localhost:8080/api/v1/events | grep -q "Rock en el Casco"
       - name: Prueba de carga (200 compradores vs 50 entradas)
         run: docker compose --profile loadtest run --rm k6
       - if: always()

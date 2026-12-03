@@ -9,11 +9,16 @@ interface EventRow {
   venue: string;
   startsAt: string;
   status: string;
+  salesState?: 'on_sale' | 'upcoming' | 'closed' | 'ended';
+  code?: string | null;
   organizer: { name: string };
   capacity: number;
   sold: number;
   reserved: number;
 }
+
+const SALES_LABEL = { on_sale: 'En venta', upcoming: 'Próximo', closed: 'Venta cerrada', ended: 'Finalizado' } as const;
+const SALES_KIND = { on_sale: 'ok', upcoming: 'warn', closed: 'draft', ended: 'used' } as const;
 
 export function EventsPage() {
   const { data, error, loading, reload } = useResource<{ items: EventRow[] }>('/admin/events', 5000);
@@ -45,13 +50,14 @@ export function EventsPage() {
             {data.items.map((e) => (
               <tr key={e.id}>
                 <td>
-                  <Link to={`/events/${e.id}`}>{e.name}</Link>
+                  <Link to={`/events/${e.id}`}>{e.name}</Link>{e.code && <span className="muted small"> · {e.code}</span>}
                   <div className="muted small">{e.venue}</div>
                 </td>
                 <td>{dt(e.startsAt)}</td>
                 <td>{e.organizer.name}</td>
                 <td>
-                  <Badge kind={e.status}>{e.status}</Badge>
+                  <Badge kind={SALES_KIND[e.salesState ?? 'closed']}>{SALES_LABEL[e.salesState ?? 'closed']}</Badge>
+                  {e.status !== 'published' && <div className="small muted">{e.status}</div>}
                 </td>
                 <td>
                   <CapacityBar capacity={e.capacity} sold={e.sold} reserved={e.reserved} />

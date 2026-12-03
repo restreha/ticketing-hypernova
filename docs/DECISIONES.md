@@ -91,6 +91,14 @@ El brief pide una app con experiencia de asistente y de staff. Una app con el mo
 
 El requisito es `docker compose up` sin pasos manuales y sin secretos en el repo. Un contenedor `init-secrets` los genera con `openssl rand` en un volumen. Los servicios los leen como archivos (`*_FILE`) y no como variables, así que no aparecen en `docker inspect`. En producción el mismo mecanismo `*_FILE` sirve para Docker o Kubernetes secrets.
 
+## 12. Dataset oficial: fechas corridas e ids deterministas
+
+**Fechas.** El dataset está escrito desde `referencia_temporal` (2026-09-01). Importarlo tal cual dejaría todos los eventos en el pasado el día de la evaluación, y los casos borde dejarían de existir (E4 con 50 cupos y en venta, E8 próximo). Todas las fechas se corren el mismo número de días enteros, calculado al importar. Se conservan el orden, las duraciones y la hora local de cada evento. El corrimiento queda registrado en `seed_imports` y `SEED_TIME_SHIFT=none` lo desactiva.
+
+**Ids.** Los ids del dataset son enteros que se repiten entre listas de usuarios: el asistente 101 y el admin 101 son personas distintas. Se descartó guardar el entero como clave, porque obligaría a cambiar el esquema y a mezclar dos espacios de ids. Cada registro recibe un UUID v5 derivado de (tipo, id). Es estable entre corridas, así que las pruebas pueden referirse a `sid('entrada', 5)`. El id de la entrada se guarda además en `tickets.external_ref` para buscarla como `#5`.
+
+**Una sola transacción.** La importación completa ocurre en una transacción y se marca en `seed_imports`. Es idempotente sin `ON CONFLICT` en cada tabla, y no puede dejar contadores de aforo a medias.
+
 ## Fuera de alcance (decidido, no olvidado)
 
 | Ítem | Motivo |

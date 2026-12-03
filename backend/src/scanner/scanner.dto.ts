@@ -54,6 +54,7 @@ export class ScanBatchDto {
   @IsUUID()
   deviceId: string;
 
+  /** Escaneos que seguirán pendientes en el dispositivo después de este lote (para el portal). */
   @IsOptional()
   @IsInt()
   @Min(0)
