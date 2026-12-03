@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+*.log
+.expo/
+coverage/
+secrets/
+*.pem
+*.key
+.DS_Store
+loadtest/results/*.tmp

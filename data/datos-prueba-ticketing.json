@@ -1,0 +1,142 @@
+{
+  "meta": {
+    "version": 1,
+    "provisional": true,
+    "note": "DATASET PROVISIONAL creado mientras llega el archivo oficial datos-prueba-ticketing.json. Mismo propósito: eventos, zonas con aforo, fases de precio, organizadores, staff, asistentes, compras previas y un evento con pocas entradas restantes. Las fechas son relativas al momento de cargar la semilla (startsInDays, etc.) para que la demo siempre tenga fases vigentes.",
+    "currency": "USD"
+  },
+  "users": [
+    { "email": "admin@hypernova.test", "password": "Admin#Ticketing2026", "fullName": "Ada Admin", "role": "admin" },
+    { "email": "organizador@hypernova.test", "password": "Organiza#2026", "fullName": "Omar Organizador", "role": "organizer" },
+    { "email": "organizador2@hypernova.test", "password": "Organiza2#2026", "fullName": "Olga Otra Productora", "role": "organizer" },
+    { "email": "staff.norte@hypernova.test", "password": "Staff#Norte2026", "fullName": "Sofía Staff Norte", "role": "staff" },
+    { "email": "staff.sur@hypernova.test", "password": "Staff#Sur2026", "fullName": "Samuel Staff Sur", "role": "staff" },
+    { "email": "ana@asistente.test", "password": "Asistente#2026", "fullName": "Ana Asistente", "role": "attendee" },
+    { "email": "beto@asistente.test", "password": "Asistente#2026", "fullName": "Beto Asistente", "role": "attendee" },
+    { "email": "carla@asistente.test", "password": "Asistente#2026", "fullName": "Carla Asistente", "role": "attendee" }
+  ],
+  "loadTestUsers": {
+    "count": 250,
+    "emailPattern": "comprador{n}@carga.test",
+    "password": "Carga#2026",
+    "fullNamePattern": "Comprador de carga {n}"
+  },
+  "events": [
+    {
+      "key": "festival-hypernova-2027",
+      "name": "Festival Hypernova 2027",
+      "organizerEmail": "organizador@hypernova.test",
+      "venue": "Amador, Ciudad de Panamá",
+      "description": "Festival de música y tecnología. Evento principal de la demo.",
+      "startsInDays": 30,
+      "durationHours": 10,
+      "refundDeadlineDaysBefore": 2,
+      "maxTicketsPerUser": 6,
+      "zones": [
+        {
+          "name": "VIP",
+          "capacity": 200,
+          "phases": [
+            { "kind": "presale", "priceCents": 9000, "startsInDays": -20, "endsInDays": -1 },
+            { "kind": "general", "priceCents": 12000, "startsInDays": -1, "endsInDays": 29 },
+            { "kind": "box_office", "priceCents": 15000, "startsInDays": 29, "endsInDays": 31 }
+          ]
+        },
+        {
+          "name": "General",
+          "capacity": 2000,
+          "phases": [
+            { "kind": "presale", "priceCents": 3500, "startsInDays": -20, "endsInDays": 5 },
+            { "kind": "general", "priceCents": 4500, "startsInDays": 5, "endsInDays": 29 },
+            { "kind": "box_office", "priceCents": 6000, "startsInDays": 29, "endsInDays": 31 }
+          ]
+        }
+      ],
+      "gates": [
+        { "name": "Puerta Norte", "zones": [] },
+        { "name": "Puerta Sur", "zones": [] },
+        { "name": "Acceso VIP", "zones": ["VIP"] }
+      ],
+      "staffEmails": ["staff.norte@hypernova.test", "staff.sur@hypernova.test"]
+    },
+    {
+      "key": "concierto-canal",
+      "name": "Concierto en el Canal",
+      "organizerEmail": "organizador2@hypernova.test",
+      "venue": "Esclusas de Miraflores",
+      "description": "Evento de OTRA organizadora: sirve para probar que un organizador no puede modificar eventos ajenos.",
+      "startsInDays": 45,
+      "durationHours": 4,
+      "refundDeadlineDaysBefore": 7,
+      "maxTicketsPerUser": 4,
+      "zones": [
+        {
+          "name": "Platea",
+          "capacity": 800,
+          "phases": [{ "kind": "general", "priceCents": 5000, "startsInDays": -10, "endsInDays": 44 }]
+        }
+      ],
+      "gates": [{ "name": "Entrada Principal", "zones": [] }],
+      "staffEmails": []
+    },
+    {
+      "key": "ultimo-cupo",
+      "name": "Último Cupo Fest",
+      "organizerEmail": "organizador@hypernova.test",
+      "venue": "Arena Roberto Durán",
+      "description": "Evento casi agotado: quedan exactamente 50 entradas en General. Úsalo para la carrera de 200 compradores.",
+      "startsInDays": 10,
+      "durationHours": 5,
+      "refundDeadlineDaysBefore": 1,
+      "maxTicketsPerUser": 4,
+      "zones": [
+        {
+          "name": "General",
+          "capacity": 500,
+          "phases": [{ "kind": "general", "priceCents": 2500, "startsInDays": -5, "endsInDays": 9 }]
+        }
+      ],
+      "gates": [{ "name": "Puerta Única", "zones": [] }],
+      "staffEmails": ["staff.norte@hypernova.test"],
+      "previouslySold": [{ "zone": "General", "quantity": 450 }]
+    },
+    {
+      "key": "noche-escaner",
+      "name": "Noche de Prueba del Escáner",
+      "organizerEmail": "organizador@hypernova.test",
+      "venue": "Casco Antiguo",
+      "description": "Evento que empieza hoy: úsalo para probar ingresos, doble ingreso con dos puertas offline y reembolso tras uso.",
+      "startsInHours": 1,
+      "durationHours": 8,
+      "refundDeadlineHoursBefore": 0,
+      "maxTicketsPerUser": 6,
+      "zones": [
+        {
+          "name": "General",
+          "capacity": 300,
+          "phases": [{ "kind": "box_office", "priceCents": 2000, "startsInDays": -3, "endsInDays": 1 }]
+        },
+        {
+          "name": "Balcón",
+          "capacity": 60,
+          "phases": [{ "kind": "box_office", "priceCents": 3500, "startsInDays": -3, "endsInDays": 1 }]
+        }
+      ],
+      "gates": [
+        { "name": "Puerta A", "zones": [] },
+        { "name": "Puerta B", "zones": [] },
+        { "name": "Escalera Balcón", "zones": ["Balcón"] }
+      ],
+      "staffEmails": ["staff.norte@hypernova.test", "staff.sur@hypernova.test"]
+    }
+  ],
+  "purchases": [
+    { "buyerEmail": "ana@asistente.test", "event": "festival-hypernova-2027", "zone": "General", "quantity": 2, "status": "paid" },
+    { "buyerEmail": "ana@asistente.test", "event": "noche-escaner", "zone": "General", "quantity": 3, "status": "paid" },
+    { "buyerEmail": "ana@asistente.test", "event": "noche-escaner", "zone": "Balcón", "quantity": 1, "status": "paid" },
+    { "buyerEmail": "beto@asistente.test", "event": "festival-hypernova-2027", "zone": "VIP", "quantity": 1, "status": "paid" },
+    { "buyerEmail": "beto@asistente.test", "event": "noche-escaner", "zone": "General", "quantity": 2, "status": "paid" },
+    { "buyerEmail": "beto@asistente.test", "event": "festival-hypernova-2027", "zone": "General", "quantity": 1, "status": "refunded" },
+    { "buyerEmail": "carla@asistente.test", "event": "concierto-canal", "zone": "Platea", "quantity": 2, "status": "paid" }
+  ]
+}
