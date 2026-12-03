@@ -73,6 +73,11 @@ services:
         condition: service_healthy
     ports:
       - "${PORTAL_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     restart: unless-stopped
 
   # Prueba de carga (no arranca con "up"): docker compose --profile loadtest run --rm k6

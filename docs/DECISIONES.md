@@ -137,6 +137,14 @@ El requisito es `docker compose up` sin pasos manuales y sin secretos en el repo
 
 **Costo.** El job tarda varios minutos. El entorno de desarrollo no tiene emulador Android, así que los flujos se ejecutan solo en la CI. El APK de prueba permite HTTP sin TLS para llegar al backend local, con un plugin que solo se activa con `ALLOW_CLEARTEXT=1`.
 
+## 16. Micro-caché HTTP en nginx para la disponibilidad
+
+**Elegido.** nginx cachea 1 s las dos rutas públicas de disponibilidad (`/events` y `/events/:id`), con `proxy_cache_lock` y `use_stale updating`, además de la micro-caché de 1 s del backend.
+
+**Por qué.** Al medir 300 lectores sin pausa directo contra el backend, PostgreSQL estaba tranquilo (la micro-caché deja pasar una consulta por segundo), pero la CPU de Node se saturaba respondiendo 2.000 peticiones por segundo y las reservas, que comparten el event loop, subían a 7 s de p50. Con nginx delante, las lecturas no llegan a Node: 13.900 lecturas/s y reservas en 235 ms ([resultados](../loadtest/results/2026-12-03-disponibilidad.md)). En producción, un CDN hace lo mismo.
+
+**Costo.** La disponibilidad mostrada puede tener hasta unos 2 s de antigüedad. No afecta la garantía, porque la compra siempre decide contra la base. Solo se cachean rutas públicas e iguales para todos, y nginx borra el header `Authorization` antes de pasarlas.
+
 ## Fuera de alcance (decidido, no olvidado)
 
 | Ítem | Motivo |
