@@ -77,3 +77,14 @@ describe('ticket-token (Invariante 3)', () => {
     }
   });
 });
+
+describe('utf-8 propio (sin TextEncoder)', () => {
+  it('codifica igual que Buffer, con acentos y emoji', () => {
+    const { signCertificate: sc } = require('../../src/crypto/ticket-token');
+    const nacl2 = require('tweetnacl');
+    const k = nacl2.sign.keyPair();
+    const cert = { kid: 'k', tid: 'Ñandú 🎫', ver: 1, eid: 'é', zid: 'Balcón', hpk: 'x', iat: 1 };
+    const signed = sc(cert, k.secretKey);
+    expect(Buffer.from(signed.cert, 'base64url').toString('utf8')).toBe(JSON.stringify(cert));
+  });
+});
