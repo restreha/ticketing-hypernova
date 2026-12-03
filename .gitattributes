@@ -1,0 +1,6 @@
+# Finales de línea LF siempre, también en Windows: los scripts y configs se ejecutan en
+# contenedores Linux (un CRLF rompe infra/init-secrets.sh).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
