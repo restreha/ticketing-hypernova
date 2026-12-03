@@ -70,9 +70,10 @@ describe('ticket-token (Invariante 3)', () => {
     const root = join(__dirname, '..', '..', '..');
     const source = join(root, 'shared', 'ticket-token.ts');
     if (!existsSync(source)) return; // imagen Docker del backend: solo trae backend/
-    const src = readFileSync(source, 'utf8');
-    expect(readFileSync(join(root, 'backend', 'src', 'crypto', 'ticket-token.ts'), 'utf8')).toBe(src);
-    const mobile = join(root, 'mobile', 'src', 'shared', 'ticket-token.ts');
-    if (existsSync(mobile)) expect(readFileSync(mobile, 'utf8')).toBe(src);
+    for (const file of ['ticket-token.ts', 'scanner-engine.ts']) {
+      const src = readFileSync(join(root, 'shared', file), 'utf8');
+      expect(readFileSync(join(root, 'backend', 'src', 'crypto', file), 'utf8')).toBe(src);
+      expect(readFileSync(join(root, 'mobile', 'src', 'shared', file), 'utf8')).toBe(src);
+    }
   });
 });

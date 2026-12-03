@@ -1,0 +1,97 @@
+# docker compose up  ->  base de datos + backend (migraciones y semilla automáticas) + portal
+name: ticketing
+
+x-secret-env: &secret-env
+  DB_OWNER_PASSWORD_FILE: /run/secrets-store/db_owner_password
+  APP_DB_PASSWORD_FILE: /run/secrets-store/app_db_password
+  JWT_ACCESS_SECRET_FILE: /run/secrets-store/jwt_access_secret
+  TICKET_SIGNING_KEY_FILE: /run/secrets-store/ticket_signing_key
+
+services:
+  init-secrets:
+    image: alpine:3.22
+    command: ["/bin/sh", "/init-secrets.sh"]
+    volumes:
+      - ./infra/init-secrets.sh:/init-secrets.sh:ro
+      - secrets:/run/secrets-store
+    restart: "no"
+
+  db:
+    image: postgres:16.10-alpine
+    depends_on:
+      init-secrets:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_DB: ticketing
+      POSTGRES_USER: ticketing_owner
+      POSTGRES_PASSWORD_FILE: /run/secrets-store/db_owner_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - secrets:/run/secrets-store:ro
+    ports:
+      - "${DB_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ticketing_owner -d ticketing"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *secret-env
+      PORT: 3000
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ticketing
+      DB_OWNER_USER: ticketing_owner
+      MIGRATE_ON_BOOT: "true"
+      SEED_ON_BOOT: "${SEED_ON_BOOT:-true}"
+      SEED_FILE: /data/datos-prueba-ticketing.json
+      RESERVATION_TTL_SEC: "${RESERVATION_TTL_SEC:-600}"
+      CODE_MAX_AGE_SEC: "${CODE_MAX_AGE_SEC:-30}"
+      RATE_LIMIT_AUTH_PER_MIN: "${RATE_LIMIT_AUTH_PER_MIN:-10}"
+      RATE_LIMIT_AUTH_PER_IP_PER_MIN: "${RATE_LIMIT_AUTH_PER_IP_PER_MIN:-600}"
+      RATE_LIMIT_PURCHASE_PER_MIN: "${RATE_LIMIT_PURCHASE_PER_MIN:-30}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+    volumes:
+      - secrets:/run/secrets-store:ro
+      - ./data:/data:ro
+    ports:
+      - "${BACKEND_PORT:-3000}:3000"
+    restart: unless-stopped
+
+  portal:
+    build: ./portal
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${PORTAL_PORT:-8080}:80"
+    restart: unless-stopped
+
+  # Prueba de carga (no arranca con "up"): docker compose --profile loadtest run --rm k6
+  k6:
+    image: grafana/k6:1.3.0
+    profiles: ["loadtest"]
+    user: "0"  # para poder escribir loadtest/results en el volumen montado
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      API_URL: http://backend:3000/api/v1
+      BUYERS: "${BUYERS:-200}"
+      TICKETS: "${TICKETS:-50}"
+      TARGET: "${TARGET:-new}"
+    volumes:
+      - ./loadtest:/loadtest
+    command: ["run", "/loadtest/last-tickets.js"]
+
+volumes:
+  pgdata:
+  secrets:

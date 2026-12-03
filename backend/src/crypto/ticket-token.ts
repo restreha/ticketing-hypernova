@@ -19,7 +19,8 @@
  * requiere la clave privada del teléfono. Al transferir, el servidor sube ver y los
  * escáneres revocan las versiones anteriores.
  */
-import nacl from 'tweetnacl';
+import { ed25519 } from '@noble/curves/ed25519';
+import { sha512 } from '@noble/hashes/sha512';
 
 export const CODE_PREFIX = 'TK1';
 export const ROTATION_SECONDS = 10;
@@ -97,23 +98,44 @@ function fromUtf8(b: Uint8Array): string {
 }
 
 // ---------------------------------------------------------------- claves
+// Ed25519 con @noble/curves (auditada, JS puro, ~15x más rápida que tweetnacl al verificar,
+// lo que importa en el teléfono del escáner). Clave privada = semilla de 32 bytes; también
+// se acepta el formato de 64 bytes (semilla || pública) de libsodium/tweetnacl.
+function seedOf(secretKey: Uint8Array): Uint8Array {
+  if (secretKey.length === 64) return secretKey.subarray(0, 32);
+  if (secretKey.length !== 32) throw new Error('Clave privada Ed25519 inválida');
+  return secretKey;
+}
+
+function sign(message: Uint8Array, secretKey: Uint8Array): Uint8Array {
+  return ed25519.sign(message, seedOf(secretKey));
+}
+
+function verify(signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array): boolean {
+  try {
+    return ed25519.verify(signature, message, publicKey);
+  } catch {
+    return false; // clave o firma con codificación inválida
+  }
+}
+
 /** kid = primeros 8 bytes (hex) de SHA-512 de la clave pública; identifica la clave del emisor. */
 export function keyId(publicKey: Uint8Array): string {
-  const h = nacl.hash(publicKey);
+  const h = sha512(publicKey);
   let hex = '';
   for (let i = 0; i < 8; i++) hex += h[i].toString(16).padStart(2, '0');
   return hex;
 }
 
-export function keyPairFromSeed(seed: Uint8Array) {
+export function keyPairFromSeed(seed: Uint8Array): { secretKey: Uint8Array; publicKey: Uint8Array } {
   if (seed.length !== 32) throw new Error('La semilla Ed25519 debe tener 32 bytes');
-  return nacl.sign.keyPair.fromSeed(seed);
+  return { secretKey: seed, publicKey: ed25519.getPublicKey(seed) };
 }
 
 // ---------------------------------------------------------------- servidor
 export function signCertificate(cert: TicketCertificate, issuerSecretKey: Uint8Array): SignedCertificate {
   const encoded = toBase64Url(utf8(JSON.stringify(cert)));
-  const sig = nacl.sign.detached(utf8(encoded), issuerSecretKey);
+  const sig = sign(utf8(encoded), issuerSecretKey);
   return { cert: encoded, sig: toBase64Url(sig) };
 }
 
@@ -125,7 +147,7 @@ export function windowStart(nowSec: number): number {
 /** Construye el código del QR para la ventana actual. No hace red ni toca disco. */
 export function buildRotatingCode(signed: SignedCertificate, holderSecretKey: Uint8Array, nowSec: number): string {
   const t = windowStart(nowSec);
-  const hsig = nacl.sign.detached(utf8(`${signed.cert}.${t}`), holderSecretKey);
+  const hsig = sign(utf8(`${signed.cert}.${t}`), holderSecretKey);
   return `${CODE_PREFIX}.${signed.cert}.${signed.sig}.${t}.${toBase64Url(hsig)}`;
 }
 
@@ -144,13 +166,14 @@ export function parseCertificate(encoded: string): TicketCertificate | undefined
 /**
  * Verificación 100 % offline. issuerKeys: kid -> clave pública del emisor (se bajan al
  * iniciar turno). maxAgeSec: antigüedad máxima del sello; maxFutureSec tolera relojes
- * adelantados del teléfono.
+ * adelantados del teléfono. certCache (opcional): recuerda certificados ya verificados
+ * para no repetir esa firma en cada rotación del mismo QR.
  */
 export function verifyRotatingCode(
   code: string,
   issuerKeys: Record<string, Uint8Array>,
   nowSec: number,
-  opts: { maxAgeSec?: number; maxFutureSec?: number } = {},
+  opts: { maxAgeSec?: number; maxFutureSec?: number; certCache?: Map<string, boolean> } = {},
 ): VerifyResult {
   const maxAge = opts.maxAgeSec ?? 30;
   const maxFuture = opts.maxFutureSec ?? 15;
@@ -171,8 +194,14 @@ export function verifyRotatingCode(
     return { ok: false, reason: 'malformed', certificate };
   }
   if (sig.length !== 64 || hsig.length !== 64 || hpk.length !== 32) return { ok: false, reason: 'invalid_signature', certificate };
-  if (!nacl.sign.detached.verify(utf8(certEnc), sig, issuerKey)) return { ok: false, reason: 'invalid_signature', certificate };
-  if (!nacl.sign.detached.verify(utf8(`${certEnc}.${t}`), hsig, hpk)) return { ok: false, reason: 'invalid_signature', certificate };
+  const cacheKey = `${certEnc}.${sigEnc}`;
+  let certOk = opts.certCache?.get(cacheKey);
+  if (certOk === undefined) {
+    certOk = verify(sig, utf8(certEnc), issuerKey);
+    if (opts.certCache && opts.certCache.size < 50_000) opts.certCache.set(cacheKey, certOk);
+  }
+  if (!certOk) return { ok: false, reason: 'invalid_signature', certificate };
+  if (!verify(hsig, utf8(`${certEnc}.${t}`), hpk)) return { ok: false, reason: 'invalid_signature', certificate };
   if (nowSec - t > maxAge || t - nowSec > maxFuture) return { ok: false, reason: 'expired_code', certificate };
   return { ok: true, certificate, timestamp: t };
 }

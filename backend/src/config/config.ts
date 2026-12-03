@@ -63,12 +63,28 @@ export interface AppConfig {
   logLevel: string;
 }
 
+/**
+ * URLs de conexión. Se aceptan completas (DATABASE_URL / MIGRATION_DATABASE_URL) o por
+ * partes (DB_HOST, DB_NAME, DB_OWNER_USER, DB_OWNER_PASSWORD[_FILE], APP_DB_PASSWORD[_FILE]);
+ * la forma por partes permite leer las contraseñas desde archivos (docker compose).
+ */
+function databaseUrls(): { databaseUrl: string; migrationDatabaseUrl: string } {
+  const direct = raw('DATABASE_URL');
+  if (direct) return { databaseUrl: direct, migrationDatabaseUrl: raw('MIGRATION_DATABASE_URL') ?? direct };
+  const host = raw('DB_HOST') ?? 'localhost';
+  const port = raw('DB_PORT') ?? '5432';
+  const db = required('DB_NAME');
+  const enc = encodeURIComponent;
+  const owner = `postgres://${enc(required('DB_OWNER_USER'))}:${enc(required('DB_OWNER_PASSWORD'))}@${host}:${port}/${db}`;
+  const app = `postgres://ticketing_app:${enc(required('APP_DB_PASSWORD'))}@${host}:${port}/${db}`;
+  return { databaseUrl: app, migrationDatabaseUrl: owner };
+}
+
 export function loadConfig(): AppConfig {
   return {
     port: int('PORT', 3000),
     nodeEnv: raw('NODE_ENV') ?? 'production',
-    databaseUrl: required('DATABASE_URL'),
-    migrationDatabaseUrl: raw('MIGRATION_DATABASE_URL') ?? required('DATABASE_URL'),
+    ...databaseUrls(),
     appDbPassword: raw('APP_DB_PASSWORD') ?? '',
     migrateOnBoot: bool('MIGRATE_ON_BOOT', true),
     seedOnBoot: bool('SEED_ON_BOOT', false),

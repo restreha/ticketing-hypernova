@@ -94,8 +94,15 @@ export class PurchasesService {
     if (new Date(info.ends_at) <= new Date()) throw Errors.conflict('EVENT_CLOSED', 'El evento ya terminó');
     if (!info.phase_kind) throw Errors.conflict('SALES_CLOSED', 'No hay una fase de precio vigente para esta zona');
 
-    // 1) Aforo: decremento atómico condicional (ver comentario de reserve()).
-    const seat = await c.query(
+    // 0) Atajo de rendimiento, NO es la garantía: si la zona ya se ve agotada, respondemos
+    //    409 sin hacer cola por el bloqueo de la fila. Un "disponible" aquí no asegura nada;
+    //    quien decide es el UPDATE condicional del paso 1.
+    const peek = await c.query(`SELECT capacity - sold - reserved AS available FROM zones WHERE id = $1`, [zoneId]);
+    const seat =
+      peek.rows[0].available < quantity
+        ? { rowCount: 0 }
+        : // 1) Aforo: decremento atómico condicional (ver comentario de reserve()).
+          await c.query(
       `UPDATE zones SET reserved = reserved + $2
         WHERE id = $1 AND sold + reserved + $2 <= capacity
         RETURNING capacity - sold - reserved AS available`,
