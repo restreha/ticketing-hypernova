@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Client } from 'pg';
 import request from 'supertest';
-import { APP_URL, auth, bootApp, createEvent, createUsers, key, ownerQuery, TestUser } from '../helpers';
+import { APP_URL, auth, bootApp, buy, createEvent, createUsers, key, ownerQuery, TestUser } from '../helpers';
 
 describe('Autenticación, roles, permisos por organizador, rate limiting y auditoría', () => {
   let app: INestApplication;
@@ -120,5 +120,26 @@ describe('Autenticación, roles, permisos por organizador, rate limiting y audit
     }
     // Ni siquiera el dueño del esquema puede: lo impide el trigger.
     await expect(ownerQuery(`DELETE FROM audit_log`)).rejects.toThrow(/solo inserción/);
+  });
+  it('portal: búsqueda de entradas por nombre/email (trigramas), por id, con comodines escapados y solo en eventos propios', async () => {
+    const [owner, other] = await createUsers(app, 2, 'organizer', 'orgq');
+    const [ana, beto] = await createUsers(app, 2, 'attendee', 'busq');
+    await ownerQuery(`UPDATE users SET full_name = 'Ana Pérez_Ruiz' WHERE id = $1`, [ana.id]);
+    const ev = await createEvent(app, owner);
+    const [anaTicket] = await buy(app, ana, ev.zones[0].id);
+    await buy(app, beto, ev.zones[0].id);
+    const search = (q: string, who = owner) => http().get(`/api/v1/admin/events/${ev.id}/tickets`).query({ q }).set(auth(who));
+
+    const byName = await search('pérez').expect(200);
+    expect(byName.body.items.map((t: any) => t.id)).toEqual([anaTicket]);
+    const byEmail = await search(beto.email.slice(0, 12)).expect(200);
+    expect(byEmail.body.items).toHaveLength(1);
+    expect(byEmail.body.items[0].owner.email).toBe(beto.email);
+    // '_' y '%' se buscan literalmente, no como comodines de LIKE.
+    expect((await search('z_r').expect(200)).body.items).toHaveLength(1);
+    expect((await search('%').expect(200)).body.items).toHaveLength(0);
+    expect((await search(anaTicket).expect(200)).body.items.map((t: any) => t.id)).toEqual([anaTicket]);
+    expect((await search('').expect(200)).body.items).toHaveLength(2);
+    await search('pérez', other).expect(404);
   });
 });

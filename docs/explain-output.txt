@@ -1,0 +1,204 @@
+=== 1a) ANTES: búsqueda uniendo cada entrada del evento con users y filtrando con ILIKE ===
+                                                                                          QUERY PLAN                                                                                           
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=727.470..734.070 rows=44 loops=1)
+   Buffers: shared hit=1801462 read=343, local hit=1
+   InitPlan 1 (returns $0)
+     ->  Seq Scan on ctx (actual time=0.005..0.006 rows=1 loops=1)
+           Buffers: local hit=1
+   ->  Gather Merge (actual time=727.468..734.061 rows=44 loops=1)
+         Workers Planned: 2
+         Params Evaluated: $0
+         Workers Launched: 2
+         Buffers: shared hit=1801462 read=343, local hit=1
+         ->  Nested Loop (actual time=44.692..486.470 rows=15 loops=3)
+               Join Filter: ((o.email ~~* '%masivo4242%'::citext) OR (o.full_name ~~* '%masivo4242%'::text) OR (p.email ~~* '%masivo4242%'::citext) OR (p.full_name ~~* '%masivo4242%'::text))
+               Rows Removed by Join Filter: 66652
+               Buffers: shared hit=1801462 read=343
+               ->  Nested Loop (actual time=0.058..211.365 rows=66667 loops=3)
+                     Buffers: shared hit=1001462 read=343
+                     ->  Parallel Index Scan using tickets_event_created_idx on tickets t (actual time=0.024..61.979 rows=66667 loops=3)
+                           Index Cond: (event_id = $0)
+                           Buffers: shared hit=201460 read=343
+                     ->  Index Scan using users_pkey on users o (actual time=0.002..0.002 rows=1 loops=200000)
+                           Index Cond: (id = t.owner_id)
+                           Buffers: shared hit=800002
+               ->  Index Scan using users_pkey on users p (actual time=0.001..0.001 rows=1 loops=200000)
+                     Index Cond: (id = t.purchaser_id)
+                     Buffers: shared hit=800000
+ Planning:
+   Buffers: shared hit=178 read=8
+ Planning Time: 1.675 ms
+ Execution Time: 734.189 ms
+(29 rows)
+
+=== 1b) AHORA (forma real de AdminOpsService.searchTickets): personas por trigramas, luego sus entradas ===
+                                                                    QUERY PLAN                                                                     
+---------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=4.494..4.507 rows=44 loops=1)
+   Buffers: shared hit=800 read=117, local hit=3
+   InitPlan 1 (returns $0)
+     ->  Seq Scan on ctx (actual time=0.001..0.002 rows=1 loops=1)
+           Buffers: local hit=1
+   ->  Sort (actual time=4.493..4.501 rows=44 loops=1)
+         Sort Key: t.created_at DESC, t.id DESC
+         Sort Method: quicksort  Memory: 36kB
+         Buffers: shared hit=800 read=117, local hit=3
+         ->  Nested Loop (actual time=4.056..4.455 rows=44 loops=1)
+               Buffers: shared hit=800 read=117, local hit=3
+               ->  Nested Loop (actual time=4.048..4.357 rows=44 loops=1)
+                     Buffers: shared hit=624 read=117, local hit=3
+                     ->  Nested Loop (actual time=4.038..4.270 rows=44 loops=1)
+                           Buffers: shared hit=448 read=117, local hit=3
+                           ->  Nested Loop (actual time=4.022..4.214 rows=44 loops=1)
+                                 Buffers: shared hit=360 read=117, local hit=3
+                                 ->  HashAggregate (actual time=3.989..3.999 rows=44 loops=1)
+                                       Group Key: x.id
+                                       Batches: 1  Memory Usage: 24kB
+                                       Buffers: shared hit=199 read=102, local hit=2
+                                       CTE m
+                                         ->  Bitmap Heap Scan on users (actual time=3.409..3.425 rows=11 loops=1)
+                                               Recheck Cond: (((email)::text ~~* '%masivo4242%'::text) OR (full_name ~~* '%masivo4242%'::text))
+                                               Heap Blocks: exact=2
+                                               Buffers: shared hit=53 read=94
+                                               ->  BitmapOr (actual time=3.395..3.396 rows=0 loops=1)
+                                                     Buffers: shared hit=51 read=94
+                                                     ->  Bitmap Index Scan on users_email_trgm_idx (actual time=2.479..2.479 rows=11 loops=1)
+                                                           Index Cond: ((email)::text ~~* '%masivo4242%'::text)
+                                                           Buffers: shared hit=39 read=50
+                                                     ->  Bitmap Index Scan on users_full_name_trgm_idx (actual time=0.914..0.914 rows=0 loops=1)
+                                                           Index Cond: (full_name ~~* '%masivo4242%'::text)
+                                                           Buffers: shared hit=12 read=44
+                                       ->  Append (actual time=3.457..3.961 rows=88 loops=1)
+                                             Buffers: shared hit=199 read=102, local hit=2
+                                             ->  Nested Loop (actual time=3.455..3.715 rows=44 loops=1)
+                                                   Buffers: shared hit=125 read=99, local hit=1
+                                                   InitPlan 3 (returns $2)
+                                                     ->  Seq Scan on ctx ctx_1 (actual time=0.005..0.006 rows=1 loops=1)
+                                                           Buffers: local hit=1
+                                                   ->  CTE Scan on m (actual time=3.412..3.430 rows=11 loops=1)
+                                                         Buffers: shared hit=53 read=94
+                                                   ->  Bitmap Heap Scan on tickets x (actual time=0.018..0.021 rows=4 loops=11)
+                                                         Recheck Cond: (owner_id = m.id)
+                                                         Filter: (event_id = $2)
+                                                         Heap Blocks: exact=44
+                                                         Buffers: shared hit=72 read=5, local hit=1
+                                                         ->  Bitmap Index Scan on tickets_owner_idx (actual time=0.015..0.015 rows=4 loops=11)
+                                                               Index Cond: (owner_id = m.id)
+                                                               Buffers: shared hit=28 read=5
+                                             ->  Nested Loop (actual time=0.023..0.234 rows=44 loops=1)
+                                                   Buffers: shared hit=74 read=3, local hit=1
+                                                   InitPlan 4 (returns $3)
+                                                     ->  Seq Scan on ctx ctx_2 (actual time=0.001..0.001 rows=1 loops=1)
+                                                           Buffers: local hit=1
+                                                   ->  CTE Scan on m m_1 (actual time=0.000..0.002 rows=11 loops=1)
+                                                   ->  Bitmap Heap Scan on tickets x_1 (actual time=0.013..0.015 rows=4 loops=11)
+                                                         Recheck Cond: (purchaser_id = m_1.id)
+                                                         Filter: (event_id = $3)
+                                                         Heap Blocks: exact=44
+                                                         Buffers: shared hit=74 read=3, local hit=1
+                                                         ->  Bitmap Index Scan on tickets_purchaser_idx (actual time=0.011..0.011 rows=4 loops=11)
+                                                               Index Cond: (purchaser_id = m_1.id)
+                                                               Buffers: shared hit=30 read=3
+                                 ->  Index Scan using tickets_pkey on tickets t (actual time=0.004..0.004 rows=1 loops=44)
+                                       Index Cond: (id = x.id)
+                                       Filter: (event_id = $0)
+                                       Buffers: shared hit=161 read=15, local hit=1
+                           ->  Index Scan using zones_pkey on zones z (actual time=0.001..0.001 rows=1 loops=44)
+                                 Index Cond: (id = t.zone_id)
+                                 Buffers: shared hit=88
+                     ->  Index Scan using users_pkey on users o (actual time=0.002..0.002 rows=1 loops=44)
+                           Index Cond: (id = t.owner_id)
+                           Buffers: shared hit=176
+               ->  Index Scan using users_pkey on users p (actual time=0.002..0.002 rows=1 loops=44)
+                     Index Cond: (id = t.purchaser_id)
+                     Buffers: shared hit=176
+ Planning:
+   Buffers: shared hit=77 read=7
+ Planning Time: 2.451 ms
+ Execution Time: 5.498 ms
+(82 rows)
+
+=== 2) Listado de entradas sin filtro, segunda página por cursor (keyset) ===
+                                                                     QUERY PLAN                                                                     
+----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.037..0.089 rows=51 loops=1)
+   Buffers: shared hit=55, local hit=1
+   InitPlan 1 (returns $0)
+     ->  Seq Scan on ctx (actual time=0.006..0.006 rows=1 loops=1)
+           Buffers: local hit=1
+   ->  Index Only Scan using tickets_event_created_idx on tickets t (actual time=0.036..0.083 rows=51 loops=1)
+         Index Cond: ((event_id = $0) AND (ROW(created_at, id) < ROW((now() - '15 days'::interval), 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)))
+         Heap Fetches: 51
+         Buffers: shared hit=55, local hit=1
+ Planning:
+   Buffers: shared hit=9
+ Planning Time: 0.212 ms
+ Execution Time: 0.141 ms
+(13 rows)
+
+=== 3) Reporte de accesos: ingresos por puerta y por hora ===
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
+ GroupAggregate (actual time=135.525..175.035 rows=42 loops=1)
+   Group Key: (date_trunc('hour'::text, s.scanned_at)), s.gate_id
+   Buffers: shared hit=3199, local hit=1, temp read=627 written=629
+   InitPlan 1 (returns $0)
+     ->  Seq Scan on ctx (actual time=0.003..0.004 rows=1 loops=1)
+           Buffers: local hit=1
+   ->  Sort (actual time=134.400..162.691 rows=150346 loops=1)
+         Sort Key: (date_trunc('hour'::text, s.scanned_at)), s.gate_id
+         Sort Method: external merge  Disk: 5016kB
+         Buffers: shared hit=3199, local hit=1, temp read=627 written=629
+         ->  Seq Scan on scans s (actual time=0.014..66.891 rows=150346 loops=1)
+               Filter: ((server_outcome = ANY ('{entry,entry_after_revocation}'::text[])) AND (event_id = $0))
+               Buffers: shared hit=3199, local hit=1
+ Planning:
+   Buffers: shared hit=49 read=1
+ Planning Time: 0.433 ms
+ Execution Time: 175.650 ms
+(17 rows)
+
+=== 4) Barrido de reservas vencidas (índice parcial status=active) ===
+                                                      QUERY PLAN                                                       
+-----------------------------------------------------------------------------------------------------------------------
+ Limit (actual time=0.022..0.022 rows=0 loops=1)
+   Buffers: shared read=1
+   ->  LockRows (actual time=0.021..0.021 rows=0 loops=1)
+         Buffers: shared read=1
+         ->  Index Scan using reservations_active_expiry_idx on reservations (actual time=0.020..0.020 rows=0 loops=1)
+               Index Cond: (expires_at <= now())
+               Filter: (status = 'active'::reservation_status)
+               Buffers: shared read=1
+ Planning:
+   Buffers: shared hit=37 read=5
+ Planning Time: 0.454 ms
+ Execution Time: 0.050 ms
+(12 rows)
+
+=== 5) Disponibilidad de la cartelera (1 fila por zona + fase vigente por GiST) ===
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Nested Loop Left Join (actual time=0.043..0.080 rows=9 loops=1)
+   Buffers: shared hit=10 read=3
+   InitPlan 1 (returns $0)
+     ->  Limit (actual time=0.008..0.012 rows=7 loops=1)
+           Buffers: shared hit=1
+           ->  Seq Scan on events (actual time=0.007..0.010 rows=7 loops=1)
+                 Filter: (status = 'published'::text)
+                 Buffers: shared hit=1
+   ->  Seq Scan on zones z (actual time=0.025..0.038 rows=9 loops=1)
+         Filter: (event_id = ANY ($0))
+         Buffers: shared hit=2 read=2
+   ->  Limit (actual time=0.004..0.004 rows=1 loops=9)
+         Buffers: shared hit=8 read=1
+         ->  Seq Scan on price_phases p (actual time=0.003..0.003 rows=1 loops=9)
+               Filter: ((zone_id = z.id) AND (tstzrange(starts_at, ends_at) @> now()))
+               Rows Removed by Filter: 7
+               Buffers: shared hit=8 read=1
+ Planning:
+   Buffers: shared hit=44 read=1
+ Planning Time: 0.590 ms
+ Execution Time: 0.171 ms
+(21 rows)
+

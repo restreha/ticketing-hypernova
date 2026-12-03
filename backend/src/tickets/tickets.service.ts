@@ -107,6 +107,17 @@ export class TicketsService {
   }
 
   // ----------------------------------------------------------------- transferencias
+  /**
+   * Las transferencias (crear y aceptar) cierran cuando empieza el evento. Con las puertas
+   * abiertas, un escáner sin red puede no tener todavía la revocación del código anterior:
+   * cerrar la ventana evita que una transferencia de último minuto deje dos códigos útiles.
+   */
+  private assertTransfersOpen(t: { event_starts_at: Date }) {
+    if (new Date(t.event_starts_at) <= new Date()) {
+      throw Errors.conflict('TRANSFERS_CLOSED', 'Las transferencias cierran al iniciar el evento', { startsAt: t.event_starts_at });
+    }
+  }
+
   async transfer(user: AuthUser, ticketId: string, toEmail: string) {
     if (toEmail.trim().toLowerCase() === user.email.toLowerCase()) throw Errors.badRequest('SELF_TRANSFER', 'No puedes transferirte una entrada a ti mismo');
     return this.db.tx(async (c) => {
@@ -115,6 +126,7 @@ export class TicketsService {
       if (t.status === 'used') throw Errors.conflict('TICKET_ALREADY_USED', 'No se puede transferir una entrada usada');
       if (t.status === 'refunded') throw Errors.conflict('TICKET_REFUNDED', 'No se puede transferir una entrada reembolsada');
       this.ops.assertActive(t);
+      this.assertTransfersOpen(t);
       const pending = await c.query(`SELECT 1 FROM ticket_transfers WHERE ticket_id = $1 AND status = 'pending'`, [t.id]);
       if (pending.rowCount) throw Errors.conflict('TRANSFER_PENDING', 'La entrada ya tiene una transferencia pendiente');
       const to = (await c.query(`SELECT id FROM users WHERE email = $1`, [toEmail.trim()])).rows[0];
@@ -177,6 +189,7 @@ export class TicketsService {
       const t = await this.ops.lockTicket(c, tr.ticket_id);
       if (t.owner_id !== tr.from_user_id) throw Errors.conflict('TRANSFER_STALE', 'La entrada cambió de dueño');
       this.ops.assertActive(t);
+      this.assertTransfersOpen(t);
       const version = t.version + 1;
       await c.query(
         `UPDATE tickets SET owner_id = $2, version = $3, holder_public_key = NULL, updated_at = now() WHERE id = $1`,

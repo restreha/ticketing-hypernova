@@ -167,4 +167,32 @@ describe('Entradas: código rotativo, transferencia y reembolso', () => {
     expect(tr.status).toBe(409);
     expect(tr.body.error.code).toBe('TICKET_ALREADY_USED');
   });
+  it('transferencias cerradas al iniciar el evento: ni crear ni aceptar una pendiente', async () => {
+    const ev = await createEvent(app, organizer);
+    const [a, b] = await createUsers(app, 2);
+    const [t1, t2] = await buy(app, a, ev.zones[0].id, 2);
+    const pending = (await http().post(`/api/v1/tickets/${t1}/transfers`).set(auth(a)).send({ toEmail: b.email }).expect(201)).body.transfer;
+    await ownerQuery(`UPDATE events SET refund_deadline = now() - interval '2 minutes', starts_at = now() - interval '1 minute' WHERE id = $1`, [ev.id]);
+    const create = await http().post(`/api/v1/tickets/${t2}/transfers`).set(auth(a)).send({ toEmail: b.email });
+    expect(create.status).toBe(409);
+    expect(create.body.error.code).toBe('TRANSFERS_CLOSED');
+    const acc = await http().post(`/api/v1/transfers/${pending.id}/accept`).set(auth(b));
+    expect(acc.status).toBe(409);
+    expect(acc.body.error.code).toBe('TRANSFERS_CLOSED');
+    const [{ owner_id }] = await ownerQuery(`SELECT owner_id FROM tickets WHERE id = $1`, [t1]);
+    expect(owner_id).toBe(a.id);
+  });
+  it('entrada transferida: ni quien la recibió (NOT_PURCHASER) ni quien la compró (ya no es suya) pueden reembolsarla', async () => {
+    const ev = await createEvent(app, organizer);
+    const [a, b] = await createUsers(app, 2);
+    const [ticketId] = await buy(app, a, ev.zones[0].id);
+    const tr = (await http().post(`/api/v1/tickets/${ticketId}/transfers`).set(auth(a)).send({ toEmail: b.email }).expect(201)).body.transfer;
+    await http().post(`/api/v1/transfers/${tr.id}/accept`).set(auth(b)).expect(200);
+    const byRecipient = await http().post(`/api/v1/tickets/${ticketId}/refund`).set(auth(b)).set('Idempotency-Key', key());
+    expect(byRecipient.status).toBe(409);
+    expect(byRecipient.body.error.code).toBe('NOT_PURCHASER');
+    await http().post(`/api/v1/tickets/${ticketId}/refund`).set(auth(a)).set('Idempotency-Key', key()).expect(404);
+    const [{ status }] = await ownerQuery(`SELECT status FROM tickets WHERE id = $1`, [ticketId]);
+    expect(status).toBe('valid');
+  });
 });

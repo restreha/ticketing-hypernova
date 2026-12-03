@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
+import { IdempotencyService } from '../common/idempotency.service';
 import { APP_CONFIG, AppConfig } from '../config/config';
 import { PurchasesService } from './purchases.service';
 
@@ -10,15 +11,19 @@ import { PurchasesService } from './purchases.service';
  * vencido. Mientras tanto, la compra nunca vende de más (las vencidas siguen contando
  * como reservadas, es decir, el error es conservador) y, si una zona parece agotada
  * pero tiene reservas vencidas, reserve() las barre en el momento y reintenta.
+ *
+ * El mismo job purga, una vez por hora, las claves de idempotencia vencidas.
  */
 @Injectable()
 export class ExpiryWorker implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(ExpiryWorker.name);
   private timer?: NodeJS.Timeout;
   private running = false;
+  private lastPurge = 0;
 
   constructor(
     private readonly purchases: PurchasesService,
+    private readonly idempotency: IdempotencyService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -34,6 +39,11 @@ export class ExpiryWorker implements OnApplicationBootstrap, OnModuleDestroy {
     this.running = true;
     try {
       await this.purchases.expireDue();
+      if (Date.now() - this.lastPurge > 3_600_000) {
+        this.lastPurge = Date.now();
+        const n = await this.idempotency.purgeOlderThan(this.config.idempotencyTtlHours);
+        if (n) this.logger.log({ deleted: n }, 'claves de idempotencia vencidas purgadas');
+      }
     } catch (e) {
       this.logger.error({ err: e }, 'fallo al expirar reservas');
     } finally {

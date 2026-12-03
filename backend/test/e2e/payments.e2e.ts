@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { IdempotencyService } from '../../src/common/idempotency.service';
 import { auth, bootApp, createEvent, createUsers, key, ownerQuery, TestUser } from '../helpers';
 
 /** INVARIANTE 2: una compra se cobra exactamente una vez; el precio lo decide el servidor. */
@@ -134,5 +135,17 @@ describe('Invariante 2: cobro exactamente una vez', () => {
     await http().post(`/api/v1/reservations/${res.id}/cancel`).set(auth(buyer)).expect(200);
     const [after] = await ownerQuery(`SELECT reserved FROM zones WHERE id = $1`, [zoneId]);
     expect(after.reserved).toBe(before.reserved - 3);
+  });
+  it('purga de claves viejas: pasada la retención la clave se olvida, pero el segundo cobro sigue siendo imposible', async () => {
+    const res = await reserve(1);
+    const k = key();
+    await http().post(`/api/v1/reservations/${res.id}/pay`).set(auth(buyer)).set('Idempotency-Key', k).send({}).expect(201);
+    await ownerQuery(`UPDATE idempotency_keys SET created_at = now() - interval '25 hours' WHERE user_id = $1`, [buyer.id]);
+    expect(await app.get(IdempotencyService).purgeOlderThan(24)).toBeGreaterThanOrEqual(2);
+    const again = await http().post(`/api/v1/reservations/${res.id}/pay`).set(auth(buyer)).set('Idempotency-Key', k).send({});
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('ALREADY_PAID');
+    const [{ n }] = await ownerQuery(`SELECT count(*)::int AS n FROM payments WHERE reservation_id = $1`, [res.id]);
+    expect(n).toBe(1);
   });
 });

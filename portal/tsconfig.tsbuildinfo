@@ -1,1 +1,0 @@
-{"root":["./src/api.ts","./src/hooks.ts","./src/main.tsx","./src/ui.tsx","./src/pages/Audit.tsx","./src/pages/EventCreate.tsx","./src/pages/EventDetail.tsx","./src/pages/Events.tsx","./src/pages/Incidents.tsx","./src/pages/Login.tsx"],"version":"6.0.3"}

@@ -30,6 +30,20 @@ export interface StoredResult<T = unknown> {
 export class IdempotencyService {
   constructor(private readonly db: DbService) {}
 
+  /**
+   * Borra claves más viejas que la retención (24 h por defecto, como Stripe). Pasado ese
+   * plazo, reusar una clave ejecuta de nuevo, pero no puede cobrar dos veces: el índice
+   * único payments_one_charge_per_reservation lo impide aunque la clave ya no exista.
+   */
+  async purgeOlderThan(hours: number): Promise<number> {
+    const r = await this.db.query<{ n: number }>(
+      `WITH d AS (DELETE FROM idempotency_keys WHERE created_at < now() - make_interval(hours => $1) RETURNING 1)
+       SELECT count(*)::int AS n FROM d`,
+      [hours],
+    );
+    return r[0].n;
+  }
+
   static hashRequest(body: unknown): string {
     return createHash('sha256').update(stableStringify(body)).digest('hex');
   }

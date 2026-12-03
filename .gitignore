@@ -12,3 +12,5 @@ secrets/
 *.key
 .DS_Store
 loadtest/results/*.tmp
+loadtest/results/latest.*
+*.tsbuildinfo

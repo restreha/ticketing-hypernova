@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16.10-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm audit --audit-level=low
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Pruebas (e2e contra PostgreSQL real + unitarias)
+        run: npm test
+        env:
+          TEST_ADMIN_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+
+  shared-in-sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Las copias de shared/ en backend y mobile no divergen
+        run: node scripts/sync-shared.mjs && git diff --exit-code
+
+  portal:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: portal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      - run: npm ci
+      - run: npm audit --audit-level=low
+      - run: npm run build
+
+  mobile:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm audit --audit-level=low
+      - run: npm run typecheck
+      - name: Empaquetar el bundle de Android (compila toda la app)
+        run: npx expo export --platform android --output-dir /tmp/expo-export
+        env:
+          EXPO_OFFLINE: "1"
+
+  compose:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose up desde cero
+        run: docker compose up -d --build --wait
+      - name: Smoke test
+        run: |
+          curl -fsS localhost:3000/ready
+          curl -fsS localhost:8080/ >/dev/null
+          curl -fsS localhost:8080/api/v1/events | grep -q "Festival Hypernova"
+      - name: Prueba de carga (200 compradores vs 50 entradas)
+        run: docker compose --profile loadtest run --rm k6
+      - if: always()
+        run: docker compose logs backend | tail -100

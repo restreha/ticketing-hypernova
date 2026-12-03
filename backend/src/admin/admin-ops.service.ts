@@ -8,6 +8,8 @@ import { DbService } from '../db/db.service';
 import { EventAccessService } from '../scanner/event-access.service';
 import { TicketOpsService } from '../tickets/ticket-ops.service';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Injectable()
 export class AdminOpsService {
   constructor(
@@ -60,21 +62,38 @@ export class AdminOpsService {
     await this.access.assertCanManage(user, eventId);
     const limit = clampLimit(params.limit, 50, 200);
     const cur = decodeCursor(params.cursor);
-    const q = params.q?.trim() ? `%${params.q.trim().replace(/[%_]/g, '\\$&')}%` : null;
+    const raw = params.q?.trim() ?? '';
+    const byId = UUID_RE.test(raw) ? raw : null;
+    const q = raw && !byId ? `%${raw.replace(/[\\%_]/g, '\\$&')}%` : null;
+    // Con texto: primero las personas que coinciden (índices GIN de trigramas sobre users), luego sus
+    // entradas por tickets_owner_idx y tickets_purchaser_idx (UNION). Sin texto: recorrido por
+    // tickets_event_created_idx con cursor. Ver docs/EXPLAIN.md, consultas 1a/1b/2.
+    const args: unknown[] = [eventId];
+    const arg = (v: unknown) => `$${args.push(v)}`;
+    const where = ['t.event_id = $1'];
+    let hits = '';
+    if (q) {
+      const p = arg(q);
+      hits = `JOIN (WITH m AS (SELECT id FROM users WHERE email::text ILIKE ${p} OR full_name ILIKE ${p})
+                    SELECT x.id FROM m JOIN tickets x ON x.owner_id = m.id WHERE x.event_id = $1
+                    UNION
+                    SELECT x.id FROM m JOIN tickets x ON x.purchaser_id = m.id WHERE x.event_id = $1) h ON h.id = t.id`;
+    }
+    if (byId) where.push(`t.id = ${arg(byId)}::uuid`);
+    if (params.status) where.push(`t.status = ${arg(params.status)}::ticket_status`);
+    if (cur) where.push(`(t.created_at, t.id) < (${arg(cur.t)}::timestamptz, ${arg(cur.id)}::uuid)`);
     const rows = await this.db.query(
       `SELECT t.id, t.status, t.version, t.price_cents, t.created_at, t.used_at,
               z.name AS zone_name, o.email AS owner_email, o.full_name AS owner_name, p.email AS purchaser_email, p.full_name AS purchaser_name
          FROM tickets t
+         ${hits}
          JOIN zones z ON z.id = t.zone_id
          JOIN users o ON o.id = t.owner_id
          JOIN users p ON p.id = t.purchaser_id
-        WHERE t.event_id = $1
-          AND ($2::text IS NULL OR o.email ILIKE $2 OR o.full_name ILIKE $2 OR p.email ILIKE $2 OR p.full_name ILIKE $2 OR t.id::text = $6)
-          AND ($3::ticket_status IS NULL OR t.status = $3)
-          AND ($4::timestamptz IS NULL OR (t.created_at, t.id) < ($4::timestamptz, $5::uuid))
+        WHERE ${where.join(' AND ')}
         ORDER BY t.created_at DESC, t.id DESC
-        LIMIT $7`,
-      [eventId, q, params.status || null, cur?.t ?? null, cur?.id ?? null, params.q?.trim() ?? '', limit + 1],
+        LIMIT ${arg(limit + 1)}`,
+      args,
     );
     return page(
       rows.map((t) => ({

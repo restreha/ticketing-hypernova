@@ -52,6 +52,7 @@ export interface AppConfig {
   issuerPreviousPublicKeys: string[];
   reservationTtlSec: number;
   expirySweepIntervalMs: number;
+  idempotencyTtlHours: number;
   codeMaxAgeSec: number;
   rateLimitAuthPerMin: number;
   rateLimitAuthPerIpPerMin: number;
@@ -96,6 +97,7 @@ export function loadConfig(): AppConfig {
     issuerPreviousPublicKeys: (raw('TICKET_PREVIOUS_PUBLIC_KEYS') ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     reservationTtlSec: int('RESERVATION_TTL_SEC', 600),
     expirySweepIntervalMs: int('EXPIRY_SWEEP_INTERVAL_MS', 5000),
+    idempotencyTtlHours: int('IDEMPOTENCY_TTL_HOURS', 24),
     codeMaxAgeSec: int('CODE_MAX_AGE_SEC', 30),
     rateLimitAuthPerMin: int('RATE_LIMIT_AUTH_PER_MIN', 10),
     rateLimitAuthPerIpPerMin: int('RATE_LIMIT_AUTH_PER_IP_PER_MIN', 300),
