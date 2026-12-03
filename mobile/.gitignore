@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Directorios nativos generados por "expo prebuild" (los crea la CI para Maestro)
+/android/
+/ios/

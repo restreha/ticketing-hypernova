@@ -11,6 +11,13 @@ export class ReserveDto {
   quantity: number;
 }
 
+export class WaitlistJoinDto {
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  quantity: number;
+}
+
 export class PayDto {
   @IsOptional()
   @IsString()

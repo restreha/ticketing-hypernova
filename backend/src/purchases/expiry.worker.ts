@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } f
 import { IdempotencyService } from '../common/idempotency.service';
 import { APP_CONFIG, AppConfig } from '../config/config';
 import { PurchasesService } from './purchases.service';
+import { WaitlistService } from './waitlist.service';
 
 /**
  * Job de expiración de reservas (cada EXPIRY_SWEEP_INTERVAL_MS, 5 s por defecto).
@@ -12,6 +13,7 @@ import { PurchasesService } from './purchases.service';
  * como reservadas, es decir, el error es conservador) y, si una zona parece agotada
  * pero tiene reservas vencidas, reserve() las barre en el momento y reintenta.
  *
+ * Después de liberar, ofrece el cupo a la lista de espera (WaitlistService.promote).
  * El mismo job purga, una vez por hora, las claves de idempotencia vencidas.
  */
 @Injectable()
@@ -24,6 +26,7 @@ export class ExpiryWorker implements OnApplicationBootstrap, OnModuleDestroy {
   constructor(
     private readonly purchases: PurchasesService,
     private readonly idempotency: IdempotencyService,
+    private readonly waitlist: WaitlistService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -39,6 +42,8 @@ export class ExpiryWorker implements OnApplicationBootstrap, OnModuleDestroy {
     this.running = true;
     try {
       await this.purchases.expireDue();
+      // El cupo recién liberado va primero a la lista de espera.
+      await this.waitlist.promote();
       if (Date.now() - this.lastPurge > 3_600_000) {
         this.lastPurge = Date.now();
         const n = await this.idempotency.purgeOlderThan(this.config.idempotencyTtlHours);

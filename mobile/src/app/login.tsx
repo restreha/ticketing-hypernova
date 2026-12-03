@@ -31,8 +31,8 @@ export default function Login() {
         <Card style={{ gap: 14 }}>
           <T size={22} bold>Ticketing Hypernova</T>
           <T muted>Entradas para asistentes y escáner para el staff.</T>
-          <Input label="Correo" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
-          <Input label="Contraseña" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" />
+          <Input label="Correo" testID="login-email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+          <Input label="Contraseña" testID="login-password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" />
           <ErrorView error={error} />
           <Button title="Ingresar" onPress={submit} loading={busy} disabled={!email || !password} />
           <View style={{ alignItems: 'center' }}>

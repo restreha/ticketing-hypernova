@@ -14,7 +14,6 @@
     },
     "android": {
       "package": "com.hypernova.ticketing",
-      "usesCleartextTraffic": true,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -28,6 +27,7 @@
       "expo-router",
       "expo-sqlite",
       "expo-secure-store",
+      "./plugins/with-cleartext",
       ["expo-camera", { "cameraPermission": "La cámara se usa para escanear los códigos de las entradas en la puerta.", "recordAudioAndroid": false }]
     ]
   }

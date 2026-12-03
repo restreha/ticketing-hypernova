@@ -1,0 +1,11 @@
+# Flujos e2e de la app con Maestro (https://maestro.dev).
+# Requieren el stack en marcha (docker compose up) y la app instalada en un emulador
+# Android apuntando a http://10.0.2.2:3000/api/v1. Ver README, "Pruebas e2e de la app".
+flows:
+  - "flows/*.yaml"
+executionOrder:
+  continueOnFailure: false
+  flowsOrder:
+    - 01-compra-y-billetera-sin-red
+    - 02-escaner-staff
+    - 03-lista-de-espera

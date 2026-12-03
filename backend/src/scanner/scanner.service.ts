@@ -5,6 +5,7 @@ import { AuthUser } from '../common/auth.decorators';
 import { Errors } from '../common/errors';
 import { IssuerService } from '../crypto/issuer.service';
 import { DbService } from '../db/db.service';
+import { ACCESS_CHANNEL, AccessNotice } from './access-notice';
 import { EventAccessService } from './event-access.service';
 import { ScanBatchDto, ScanDto } from './scanner.dto';
 
@@ -237,6 +238,12 @@ export class ScannerService {
     }
 
     if (outcome !== 'rejected') await c.query(`UPDATE scans SET server_outcome = $2 WHERE id = $1`, [scan.id, outcome]);
+    // Panel en vivo: el aviso se entrega solo si esta transacción confirma (ver LiveAccessService).
+    const notice: AccessNotice = {
+      eventId: shift.event_id, scanId: scan.id, gateId: shift.gate_id, deviceId, ticketId: ticket?.id ?? null,
+      localResult: scan.result, outcome, scannedAt: scan.scannedAt,
+    };
+    await c.query(`SELECT pg_notify($1, $2)`, [ACCESS_CHANNEL, JSON.stringify(notice)]);
     return { ack: { id: scan.id, outcome, duplicateUpload: false }, incidents };
   }
 

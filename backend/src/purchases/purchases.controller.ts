@@ -2,8 +2,9 @@ import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, R
 import { Response } from 'express';
 import { AuthUser, CurrentUser, RateLimit } from '../common/auth.decorators';
 import { StoredResult } from '../common/idempotency.service';
-import { PayDto, ReserveDto } from './purchases.dto';
+import { PayDto, ReserveDto, WaitlistJoinDto } from './purchases.dto';
 import { PurchasesService } from './purchases.service';
+import { WaitlistService } from './waitlist.service';
 
 const PURCHASE_LIMIT = { bucket: 'purchase', by: 'user', limitConfigKey: 'rateLimitPurchasePerMin' } as const;
 
@@ -14,7 +15,29 @@ function send(res: Response, r: StoredResult) {
 
 @Controller()
 export class PurchasesController {
-  constructor(private readonly purchases: PurchasesService) {}
+  constructor(
+    private readonly purchases: PurchasesService,
+    private readonly waitlist: WaitlistService,
+  ) {}
+
+  // ------------------------------------------------------------ lista de espera
+  /** Unirse a la cola de una zona agotada. 409 SEATS_AVAILABLE si hay cupo para reservar directo. */
+  @RateLimit(PURCHASE_LIMIT)
+  @Post('zones/:zoneId/waitlist')
+  joinWaitlist(@CurrentUser() user: AuthUser, @Param('zoneId', new ParseUUIDPipe()) zoneId: string, @Body() dto: WaitlistJoinDto) {
+    return this.waitlist.join(user, zoneId, dto.quantity);
+  }
+
+  @Get('me/waitlist')
+  myWaitlist(@CurrentUser() user: AuthUser) {
+    return this.waitlist.mine(user);
+  }
+
+  @HttpCode(200)
+  @Post('waitlist/:id/leave')
+  leaveWaitlist(@CurrentUser() user: AuthUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.waitlist.leave(user, id);
+  }
 
   /** Reserva temporal del cupo. Requiere Idempotency-Key. */
   @RateLimit(PURCHASE_LIMIT)

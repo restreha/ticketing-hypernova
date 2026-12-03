@@ -26,6 +26,7 @@ export default function RootLayout() {
         <Stack.Screen name="wallet/[id]" options={{ title: 'Entrada' }} />
         <Stack.Screen name="transfers" options={{ title: 'Transferencias' }} />
         <Stack.Screen name="history" options={{ title: 'Historial' }} />
+        <Stack.Screen name="waitlist" options={{ title: 'Lista de espera' }} />
         <Stack.Screen name="scanner/index" options={{ title: 'Modo escáner' }} />
         <Stack.Screen name="scanner/scan" options={{ title: 'Escanear', headerBackVisible: false }} />
       </Stack>

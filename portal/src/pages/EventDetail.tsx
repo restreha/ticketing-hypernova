@@ -1,7 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { ago, api, ApiError, dt, money } from '../api';
-import { useResource } from '../hooks';
+import { useLiveAccess, useResource } from '../hooks';
 import { Badge, CapacityBar, Empty, ErrorBox, Loading, PHASE, Stat, TICKET_STATUS } from '../ui';
 
 export function EventDetailPage() {
@@ -59,11 +59,11 @@ function SalesTab({ id }: { id: string }) {
       <div className="card">
         <h3>Por zona <span className="muted small">(se actualiza cada 2 s · {new Date(data.generatedAt).toLocaleTimeString('es-PA')})</span></h3>
         <table className="table">
-          <thead><tr><th>Zona</th><th>Aforo</th><th>Vendidas</th><th>Reservadas</th><th>Disponibles</th><th style={{ width: '35%' }} /></tr></thead>
+          <thead><tr><th>Zona</th><th>Aforo</th><th>Vendidas</th><th>Reservadas</th><th>Disponibles</th><th>En espera</th><th style={{ width: '35%' }} /></tr></thead>
           <tbody>
             {data.zones.map((z: any) => (
               <tr key={z.id}>
-                <td>{z.name}</td><td>{z.capacity}</td><td>{z.sold}</td><td>{z.reserved}</td><td><strong>{z.available}</strong></td>
+                <td>{z.name}</td><td>{z.capacity}</td><td>{z.sold}</td><td>{z.reserved}</td><td><strong>{z.available}</strong></td><td>{z.waiting ? <Badge kind="warn">{z.waiting}</Badge> : 0}</td>
                 <td><CapacityBar capacity={z.capacity} sold={z.sold} reserved={z.reserved} /></td>
               </tr>
             ))}
@@ -191,17 +191,57 @@ function ReasonDialog({ title, help, onCancel, onConfirm }: { title: string; hel
 }
 
 // ------------------------------------------------------------------- Accesos
+const OUTCOME: Record<string, { label: string; kind: string }> = {
+  entry: { label: 'Ingreso', kind: 'ok' },
+  duplicate_entry: { label: 'Doble ingreso', kind: 'high' },
+  entry_after_revocation: { label: 'Ingreso tras revocación', kind: 'high' },
+  rejected: { label: 'Rechazado', kind: 'warn' },
+};
+const LOCAL: Record<string, string> = {
+  valid: 'válida', already_used: 'ya usada', revoked: 'revocada', invalid_signature: 'firma inválida', expired_code: 'código vencido',
+  wrong_event: 'otro evento', wrong_zone: 'otra zona', malformed: 'ilegible',
+};
+const MODE: Record<string, { label: string; kind: string }> = {
+  live: { label: 'En vivo', kind: 'ok' },
+  connecting: { label: 'Conectando…', kind: 'warn' },
+  reconnecting: { label: 'Reconectando…', kind: 'warn' },
+};
+
 function AccessTab({ id }: { id: string }) {
-  const { data, error, reload } = useResource<any>(`/admin/events/${id}/access`, 3000);
-  if (!data) return error ? <ErrorBox error={error} onRetry={reload} /> : <Loading />;
+  const { data, feed, mode, error } = useLiveAccess(id);
+  if (!data) return error ? <ErrorBox error={error} /> : <Loading label="Conectando al panel en vivo…" />;
   const hours = [...new Set(data.byHour.map((h: any) => h.hour))] as string[];
   const gateName = Object.fromEntries(data.byGate.map((g: any) => [g.gateId, g.gate]));
   return (
     <div className="stack">
+      <div className="row live-head">
+        <span className={`live-dot live-${mode}`} />
+        <Badge kind={MODE[mode].kind}>{MODE[mode].label}</Badge>
+        <span className="small muted">Cada escaneo aparece aquí en cuanto la puerta sincroniza (Server-Sent Events). Estado al {new Date(data.generatedAt).toLocaleTimeString('es-PA')}.</span>
+      </div>
       <div className="stats">
         <Stat label="Dentro del recinto" value={data.inside} hint={`de ${data.issued} entradas emitidas`} />
         <Stat label="Ingresos duplicados" value={data.byGate.reduce((a: number, g: any) => a + g.duplicates, 0)} hint="ver Incidentes" />
         <Stat label="Dispositivos" value={data.devices.length} />
+      </div>
+      <div className="card">
+        <h3>Últimos escaneos</h3>
+        {feed.length === 0 ? <Empty>Esperando escaneos. Aparecen aquí cuando cada puerta sincroniza.</Empty> : (
+          <table className="table compact feed">
+            <thead><tr><th>Hora del escaneo</th><th>Puerta</th><th>Entrada</th><th>En la puerta</th><th>Resultado</th></tr></thead>
+            <tbody>
+              {feed.map((s: any) => (
+                <tr key={s.scanId} className={Date.now() - s.receivedAt < 4000 ? 'fresh' : undefined}>
+                  <td>{new Date(s.scannedAt).toLocaleTimeString('es-PA')}</td>
+                  <td>{gateName[s.gateId] ?? '—'}</td>
+                  <td className="mono small">{s.ticketId ? `${s.ticketId.slice(0, 8)}…` : '—'}</td>
+                  <td className="small">{LOCAL[s.localResult] ?? s.localResult}</td>
+                  <td><Badge kind={OUTCOME[s.outcome]?.kind ?? 'warn'}>{OUTCOME[s.outcome]?.label ?? s.outcome}</Badge></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
       <div className="card">
         <h3>Ingresos por puerta</h3>

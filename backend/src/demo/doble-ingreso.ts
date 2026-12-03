@@ -11,7 +11,7 @@ import { buildRotatingCode, keyPairFromSeed, toBase64Url } from '../crypto/ticke
  * que corre en la app (ScannerEngine). Las dos trabajan "en modo avión": cada una decide
  * sola, con lo que descargó al abrir el turno. Ambas aceptan la misma entrada, y al
  * sincronizar el servidor registra un ingreso y abre un incidente double_entry, que se
- * ve en el portal (Incidentes).
+ * ve en el portal (Incidentes). Con el portal abierto en Accesos, cada paso aparece en vivo.
  *
  * Usa cuentas del dataset oficial: staff1 y staff4 (asignados a E4) y asistente568, que
  * tiene entradas vigentes de E4. Toma la ÚLTIMA entrada vigente de esa persona. Si se
@@ -21,6 +21,9 @@ const API = process.env.API_URL ?? `http://localhost:${process.env.PORT ?? 3000}
 const EVENT_CODE = process.env.DEMO_EVENT ?? 'E4';
 const HOLDER = process.env.DEMO_HOLDER ?? 'asistente568@correo.test';
 const now = () => Math.floor(Date.now() / 1000);
+// Pausa entre pasos para verlo con calma en el panel de accesos en vivo (DEMO_PAUSE_MS=0 la quita).
+const PAUSE_MS = Number(process.env.DEMO_PAUSE_MS ?? 2000);
+const pause = () => new Promise((r) => setTimeout(r, PAUSE_MS));
 
 async function call(method: string, path: string, token?: string, body?: unknown) {
   const r = await fetch(`${API}${path}`, {
@@ -97,8 +100,10 @@ async function main() {
   console.log(`[sin red] ${a.name}, otra vez: ${a.scan(code())}   <- la misma puerta lo rechaza sola`);
   console.log(`[sin red] ${b.name}: ${b.scan(code())}   <- la otra puerta no puede saberlo\n`);
 
+  await pause();
   const sa = await a.sync();
   console.log(`[vuelve la red] ${a.name} sube: ${sa.acks.map((x: any) => x.outcome).join(', ')}`);
+  await pause();
   const sb = await b.sync();
   console.log(`[vuelve la red] ${b.name} sube: ${sb.acks.map((x: any) => x.outcome).join(', ')}; incidentes creados: ${sb.incidentsCreated}\n`);
 

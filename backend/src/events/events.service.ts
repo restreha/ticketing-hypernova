@@ -12,6 +12,8 @@ export interface ZoneAvailability {
   sold: number;
   reserved: number;
   available: number;
+  /** Personas en la lista de espera de la zona. */
+  waiting: number;
   currentPhase: { kind: string; priceCents: number; endsAt: string } | null;
   phases: { kind: string; priceCents: number; startsAt: string; endsAt: string }[];
 }
@@ -25,6 +27,7 @@ export interface ZoneAvailability {
 const ZONES_SQL = `
   SELECT z.id, z.event_id, z.name, z.capacity, z.sold, z.reserved,
          GREATEST(z.capacity - z.sold - z.reserved, 0) AS available,
+         (SELECT count(*)::int FROM waitlist_entries w WHERE w.zone_id = z.id AND w.status = 'waiting') AS waiting,
          cur.kind AS phase_kind, cur.price_cents AS phase_price, cur.ends_at AS phase_ends_at,
          COALESCE((SELECT json_agg(json_build_object('kind', p.kind, 'priceCents', p.price_cents,
                      'startsAt', p.starts_at, 'endsAt', p.ends_at) ORDER BY p.starts_at)
@@ -101,6 +104,7 @@ export class EventsService {
         sold: r.sold,
         reserved: r.reserved,
         available: r.available,
+        waiting: r.waiting,
         currentPhase: r.phase_kind ? { kind: r.phase_kind, priceCents: r.phase_price, endsAt: r.phase_ends_at } : null,
         phases: r.phases,
       });

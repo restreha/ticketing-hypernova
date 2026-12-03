@@ -5,6 +5,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { LoggerModule } from 'nestjs-pino';
 import { AdminEventsService } from './admin/admin-events.service';
 import { AdminOpsService } from './admin/admin-ops.service';
+import { LiveAccessService } from './admin/live-access.service';
 import { AdminController } from './admin/admin.controller';
 import { AuditService } from './audit/audit.service';
 import { AuthController } from './auth/auth.controller';
@@ -23,6 +24,7 @@ import { ExpiryWorker } from './purchases/expiry.worker';
 import { PaymentGateway } from './purchases/payment-gateway';
 import { PurchasesController } from './purchases/purchases.controller';
 import { PurchasesService } from './purchases/purchases.service';
+import { WaitlistService } from './purchases/waitlist.service';
 import { EventAccessService } from './scanner/event-access.service';
 import { ScannerController } from './scanner/scanner.controller';
 import { ScannerService } from './scanner/scanner.service';
@@ -72,6 +74,7 @@ import { TicketsService } from './tickets/tickets.service';
     EventsService,
     PaymentGateway,
     PurchasesService,
+    WaitlistService,
     ExpiryWorker,
     TicketOpsService,
     TicketsService,
@@ -79,6 +82,7 @@ import { TicketsService } from './tickets/tickets.service';
     ScannerService,
     AdminEventsService,
     AdminOpsService,
+    LiveAccessService,
     IncidentMonitorWorker,
   ],
 })

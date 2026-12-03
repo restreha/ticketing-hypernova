@@ -1,0 +1,36 @@
+appId: com.hypernova.ticketing
+name: 01-compra-y-billetera-sin-red
+tags: [asistente]
+---
+# Cuenta nueva -> cartelera -> reserva -> pago -> el código rotativo se ve también sin red.
+- launchApp:
+    clearState: true
+- tapOn: "¿No tienes cuenta? Regístrate"
+- tapOn: { id: "register-name" }
+- inputText: "Prueba Maestro"
+- tapOn: { id: "register-email" }
+- inputRandomEmail
+- tapOn: { id: "register-password" }
+- inputText: "Maestro-2026!"
+- hideKeyboard
+- tapOn: "Crear cuenta"
+- tapOn: "Cartelera"
+- scrollUntilVisible:
+    element: { text: "Expo Tech Panama" }
+- tapOn: "Expo Tech Panama"
+- tapOn: "Pase dia"
+- tapOn: { id: "reserve" }
+- assertVisible: "Tu cupo está reservado por"
+- tapOn: "Pagar .*"
+- extendedWaitUntil:
+    visible: "¡Pago aprobado!"
+    timeout: 15000
+- tapOn: "Ver mi billetera"
+- tapOn: "Expo Tech Panama"
+- assertVisible: "El código cambia cada .*"
+# Modo avión: la billetera y el código siguen funcionando.
+- setAirplaneMode: enabled
+- back
+- tapOn: "Expo Tech Panama"
+- assertVisible: "El código cambia cada .*"
+- setAirplaneMode: disabled

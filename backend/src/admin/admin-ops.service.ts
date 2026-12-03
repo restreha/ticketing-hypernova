@@ -25,7 +25,9 @@ export class AdminOpsService {
   async sales(user: AuthUser, eventId: string) {
     await this.access.assertCanManage(user, eventId);
     const zones = await this.db.query(
-      `SELECT id, name, capacity, sold, reserved, GREATEST(capacity - sold - reserved, 0) AS available FROM zones WHERE event_id = $1 ORDER BY name`,
+      `SELECT id, name, capacity, sold, reserved, GREATEST(capacity - sold - reserved, 0) AS available,
+              (SELECT count(*)::int FROM waitlist_entries w WHERE w.zone_id = zones.id AND w.status = 'waiting') AS waiting
+         FROM zones WHERE event_id = $1 ORDER BY name`,
       [eventId],
     );
     const money = await this.db.one(
@@ -42,7 +44,7 @@ export class AdminOpsService {
       [eventId],
     );
     return {
-      zones: zones.map((z) => ({ id: z.id, name: z.name, capacity: z.capacity, sold: z.sold, reserved: z.reserved, available: z.available })),
+      zones: zones.map((z) => ({ id: z.id, name: z.name, capacity: z.capacity, sold: z.sold, reserved: z.reserved, available: z.available, waiting: z.waiting })),
       totals: {
         capacity: zones.reduce((a, z) => a + z.capacity, 0),
         sold: zones.reduce((a, z) => a + z.sold, 0),

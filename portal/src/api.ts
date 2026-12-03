@@ -83,6 +83,50 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return body as T;
 }
 
+/**
+ * Lee un stream de Server-Sent Events con fetch (EventSource no permite el header
+ * Authorization). Renueva el token una vez si el servidor responde 401. Resuelve cuando el
+ * servidor cierra el stream; el llamador decide si reconectar.
+ */
+export async function stream(path: string, onEvent: (type: string, data: any) => void, signal: AbortSignal, retry = true): Promise<void> {
+  const headers: Record<string, string> = { Accept: 'text/event-stream' };
+  if (session) headers.Authorization = `Bearer ${session.accessToken}`;
+  const res = await fetch(`${BASE}${path}`, { headers, signal });
+  if (res.status === 401 && retry && session) {
+    if (await refresh()) return stream(path, onEvent, signal, false);
+    setSession(null);
+  }
+  if (!res.ok || !res.body) {
+    const body = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, body?.error?.code ?? `HTTP_${res.status}`, body?.error?.message ?? res.statusText);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buf += value;
+    let i: number;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      let type = 'message';
+      const data: string[] = [];
+      for (const line of block.split('\n')) {
+        if (line.startsWith('event:')) type = line.slice(6).trim();
+        else if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
+      }
+      if (data.length) {
+        try {
+          onEvent(type, JSON.parse(data.join('\n')));
+        } catch {
+          /* evento mal formado: se ignora */
+        }
+      }
+    }
+  }
+}
+
 export async function login(email: string, password: string) {
   const b = await api<Session>('/auth/login', { method: 'POST', body: { email, password } });
   if (b.user.role !== 'organizer' && b.user.role !== 'admin') {

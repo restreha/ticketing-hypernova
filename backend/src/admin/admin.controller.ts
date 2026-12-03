@@ -1,9 +1,11 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, MessageEvent, Param, ParseUUIDPipe, Patch, Post, Query, Req, Sse } from '@nestjs/common';
+import { Observable } from 'rxjs';
 import { Request } from 'express';
 import { CreateUserDto } from '../auth/auth.dto';
 import { AuthUser, CurrentUser, Roles } from '../common/auth.decorators';
 import { AdminEventsService } from './admin-events.service';
 import { AdminOpsService } from './admin-ops.service';
+import { LiveAccessService } from './live-access.service';
 import { AssignStaffDto, CreateEventDto, GateDto, PhaseDto, ReasonDto, ResolveIncidentDto, UpdateEventDto, UpdateZoneDto, ZoneDto } from './admin.dto';
 
 const rid = (req: Request) => String((req as any).id ?? '');
@@ -16,6 +18,7 @@ export class AdminController {
   constructor(
     private readonly events: AdminEventsService,
     private readonly ops: AdminOpsService,
+    private readonly live: LiveAccessService,
   ) {}
 
   // --------------------------------------------------------------- eventos
@@ -93,6 +96,14 @@ export class AdminController {
   @Get('events/:id/access')
   accessReport(@CurrentUser() u: AuthUser, @Param('id', uuid) id: string) {
     return this.ops.accessReport(u, id);
+  }
+
+  /** Panel de accesos en vivo (Server-Sent Events). Ver LiveAccessService. */
+  @Sse('events/:id/access/live')
+  @Header('X-Accel-Buffering', 'no')
+  @Header('Cache-Control', 'no-cache, no-transform')
+  liveAccess(@CurrentUser() u: AuthUser, @Param('id', uuid) id: string): Promise<Observable<MessageEvent>> {
+    return this.live.stream(u, id);
   }
 
   // --------------------------------------------------------------- entradas

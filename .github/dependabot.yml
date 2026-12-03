@@ -1,0 +1,16 @@
+# Actualizaciones de dependencias semanales, agrupadas por paquete para no inundar de PRs.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/backend", "/portal", "/mobile"]
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      menores:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directories: ["/backend", "/portal"]
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule: { interval: weekly }

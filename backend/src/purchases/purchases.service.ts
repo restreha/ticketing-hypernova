@@ -8,7 +8,7 @@ import { IdempotencyService } from '../common/idempotency.service';
 import { PaymentGateway } from './payment-gateway';
 
 /** Señal interna: el cupo parece agotado pero hay reservas vencidas sin barrer. */
-class NeedsSweep extends Error {}
+export class NeedsSweep extends Error {}
 
 export function shapeReservation(r: any) {
   return {
@@ -76,7 +76,11 @@ export class PurchasesService {
     }
   }
 
-  private async reserveInTx(c: PoolClient, userId: string, zoneId: string, quantity: number) {
+  /**
+   * fromWaitlist: la llama el job de la lista de espera para la cabeza de la cola. Una compra
+   * directa, en cambio, no puede adelantarse a quien ya está esperando en la zona.
+   */
+  async reserveInTx(c: PoolClient, userId: string, zoneId: string, quantity: number, opts: { fromWaitlist?: boolean } = {}) {
     const info = (
       await c.query(
         `SELECT z.id, z.event_id, e.max_tickets_per_user, e.status, e.ends_at,
@@ -93,6 +97,14 @@ export class PurchasesService {
     if (!info || info.status !== 'published') throw Errors.notFound('La zona');
     if (new Date(info.ends_at) <= new Date()) throw Errors.conflict('EVENT_CLOSED', 'El evento ya terminó');
     if (!info.phase_kind) throw Errors.conflict('SALES_CLOSED', 'No hay una fase de precio vigente para esta zona');
+
+    // Lista de espera: si hay gente en cola, el cupo que se libere es de ellos (FIFO).
+    if (!opts.fromWaitlist) {
+      const q = await c.query(`SELECT count(*)::int AS n FROM waitlist_entries WHERE zone_id = $1 AND status = 'waiting'`, [zoneId]);
+      if (q.rows[0].n > 0) {
+        throw Errors.conflict('SOLD_OUT', 'No queda cupo: hay personas en la lista de espera de esta zona', { waitlist: q.rows[0].n });
+      }
+    }
 
     // 0) Atajo de rendimiento, NO es la garantía: si la zona ya se ve agotada, respondemos
     //    409 sin hacer cola por el bloqueo de la fila. Un "disponible" aquí no asegura nada;

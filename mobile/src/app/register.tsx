@@ -29,9 +29,9 @@ export default function Register() {
     <Screen>
       <ScrollView keyboardShouldPersistTaps="handled">
         <Card style={{ gap: 14 }}>
-          <Input label="Nombre completo" value={fullName} onChangeText={setFullName} autoComplete="name" />
-          <Input label="Correo" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
-          <Input label="Contraseña (mínimo 10 caracteres)" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
+          <Input label="Nombre completo" testID="register-name" value={fullName} onChangeText={setFullName} autoComplete="name" />
+          <Input label="Correo" testID="register-email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+          <Input label="Contraseña (mínimo 10 caracteres)" testID="register-password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
           <ErrorView error={error} />
           <Button title="Crear cuenta" onPress={submit} loading={busy} disabled={!email || password.length < 10 || fullName.length < 2} />
           <T muted size={12}>Las cuentas nuevas son de asistente. El staff y los organizadores los crea un administrador.</T>

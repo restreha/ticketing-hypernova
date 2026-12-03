@@ -34,13 +34,14 @@ export function T({ children, muted, size = 15, bold, color, center }: { childre
   return <Text style={{ color: color ?? (muted ? t.muted : t.text), fontSize: size, fontWeight: bold ? '700' : '400', textAlign: center ? 'center' : 'left' }}>{children}</Text>;
 }
 
-export function Button({ title, onPress, kind = 'primary', disabled, loading }: { title: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger'; disabled?: boolean; loading?: boolean }) {
+export function Button({ title, onPress, kind = 'primary', disabled, loading, testID }: { title: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger'; disabled?: boolean; loading?: boolean; testID?: string }) {
   const t = useTheme();
   const bg = kind === 'primary' ? t.accent : kind === 'danger' ? t.danger : 'transparent';
   const fg = kind === 'secondary' ? t.text : t.onAccent;
   return (
     <Pressable
       accessibilityRole="button"
+      testID={testID}
       onPress={onPress}
       disabled={disabled || loading}
       style={({ pressed }) => [styles.button, { backgroundColor: bg, borderColor: kind === 'secondary' ? t.border : bg, opacity: disabled ? 0.5 : pressed ? 0.8 : 1 }]}

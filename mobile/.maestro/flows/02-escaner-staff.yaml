@@ -1,0 +1,31 @@
+appId: com.hypernova.ticketing
+name: 02-escaner-staff
+tags: [staff]
+---
+# staff1 abre un turno en "Rock en el Casco", Puerta A: baja claves y revocaciones y
+# queda listo para escanear sin red.
+- launchApp:
+    clearState: true
+    permissions: { camera: allow }
+- tapOn: { id: "login-email" }
+- inputText: "staff1@ticketing.test"
+- tapOn: { id: "login-password" }
+- inputText: "Staff2026!"
+- hideKeyboard
+- tapOn: "Ingresar"
+- tapOn: "Modo escáner"
+- tapOn: "○ Rock en el Casco"
+- tapOn: "○ Puerta A"
+- tapOn: "Iniciar turno"
+- extendedWaitUntil:
+    visible: "Puerta A"
+    timeout: 15000
+- assertVisible: "0 pendientes"
+- setAirplaneMode: enabled
+- assertVisible: "● sin red"
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible: "● en línea"
+    timeout: 15000
+- tapOn: "Terminar turno"
+- assertVisible: "Modo escáner"

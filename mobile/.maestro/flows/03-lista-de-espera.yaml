@@ -1,0 +1,27 @@
+appId: com.hypernova.ticketing
+name: 03-lista-de-espera
+tags: [asistente]
+---
+# Requiere la zona General de "Rock en el Casco" agotada: en la CI corre después de k6
+# TARGET=seed, que vende las últimas 50.
+- launchApp:
+    clearState: true
+- tapOn: "¿No tienes cuenta? Regístrate"
+- tapOn: { id: "register-name" }
+- inputText: "Espera Maestro"
+- tapOn: { id: "register-email" }
+- inputRandomEmail
+- tapOn: { id: "register-password" }
+- inputText: "Maestro-2026!"
+- hideKeyboard
+- tapOn: "Crear cuenta"
+- tapOn: "Cartelera"
+- scrollUntilVisible:
+    element: { text: "Rock en el Casco" }
+- tapOn: "Rock en el Casco"
+- tapOn: "General"
+- tapOn: { id: "join-waitlist" }
+- assertVisible: "Lista de espera"
+- assertVisible: "Posición en la cola: .*"
+- tapOn: "Salir de la lista"
+- assertVisible: "Saliste"

@@ -111,3 +111,12 @@ button:disabled { opacity: 0.6; cursor: default; }
   .content { padding: 16px; }
   .table { display: block; overflow-x: auto; }
 }
+
+/* Panel de accesos en vivo */
+.live-head { align-items: center; gap: 8px; }
+.live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--warn); }
+.live-dot.live-live { background: var(--ok); animation: live-pulse 1.6s ease-in-out infinite; }
+@keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }
+.feed tr.fresh td { animation: feed-in 4s ease-out; }
+@keyframes feed-in { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .live-dot.live-live, .feed tr.fresh td { animation: none; } }

@@ -99,13 +99,50 @@ El requisito es `docker compose up` sin pasos manuales y sin secretos en el repo
 
 **Una sola transacción.** La importación completa ocurre en una transacción y se marca en `seed_imports`. Es idempotente sin `ON CONFLICT` en cada tabla, y no puede dejar contadores de aforo a medias.
 
+## 13. Lista de espera: la cola usa el mismo camino que una compra
+
+**Elegido.** Una tabla `waitlist_entries` con cola FIFO por zona. El job de expiración, cada 5 s, ofrece el cupo liberado a la cabeza creándole una **reserva normal** con `reserveInTx`, el mismo `UPDATE` condicional del punto 1. Mientras haya cola, una compra directa en la zona responde `SOLD_OUT`.
+
+**Alternativas.**
+
+| Alternativa | Por qué no |
+|---|---|
+| Ofrecer el cupo dentro de cada transacción que lo libera (reembolso, cancelación, vencimiento) | Son cuatro caminos distintos que tendrían que conocer la cola, y cada uno alargaría su transacción. Con el job hay un solo punto, a costa de hasta 5 s de demora |
+| Retener el cupo "para la lista" sin crear reserva | Sería un segundo contador de aforo con sus propias reglas. Con una reserva, el pago, el vencimiento y el pago tardío ya están resueltos y probados |
+| Avisar y dejar que todos compitan | No es una cola: gana el más rápido, no el primero |
+
+**Por qué.** El invariante 1 no gana ningún camino nuevo hacia el aforo. Un advisory lock por zona (`pg_try_advisory_xact_lock`) evita que dos instancias del job ofrezcan el mismo cupo, y hay una prueba con tres barridos concurrentes.
+
+**Costo.** FIFO estricto: si la cabeza pide 4 y se liberan 2, nadie avanza hasta que haya 4. Es lo justo para quien llegó primero, pero puede dejar cupo libre un rato. Saltar a quien pide menos sería un cambio pequeño en `promoteZone`, si el negocio lo prefiere. No hay notificaciones push: la app consulta la lista cada 5 s mientras está abierta.
+
+## 14. Panel en vivo con Server-Sent Events y LISTEN/NOTIFY
+
+**Elegido.** `GET /admin/events/:id/access/live` es un stream SSE. El escáner publica cada escaneo con `pg_notify` **dentro de su transacción**, así que el aviso sale solo si se confirmó. El backend escucha con una conexión dedicada y reparte a los portales conectados a ese evento.
+
+**Alternativas.**
+
+| Alternativa | Por qué no |
+|---|---|
+| Polling cada pocos segundos (lo que había) | Funciona, pero cada pestaña abierta repite seis consultas y el feed de escaneos individuales no existe |
+| WebSocket | El tráfico es de un solo sentido. SSE es HTTP normal: pasa por nginx y por el guard de autenticación sin cambios |
+| Un `EventEmitter` en memoria | No funciona con más de una instancia del backend. `LISTEN/NOTIFY` sí, sin agregar Redis |
+
+**Costo.** El navegador no permite `Authorization` en `EventSource`, así que el portal lee el stream con `fetch`. El token se valida al abrir el stream: por eso se cierra a los 10 minutos y el portal reconecta, con lo que una sesión cerrada deja de recibir datos en ese plazo como máximo. El estado completo se recalcula como mucho una vez por segundo por cliente conectado.
+
+## 15. Maestro en la CI con un APK de release
+
+**Elegido.** Flujos de Maestro (YAML) contra un APK de release en un emulador Android de la CI, con el backend real y el dataset oficial.
+
+**Por qué.** Maestro prueba la app como la usa una persona, por texto en pantalla, sin instrumentar el código; y puede activar el modo avión, que es justo lo que hay que demostrar. Detox exige configuración nativa y un build de pruebas aparte. El APK de release lleva el JS empaquetado y no depende de Metro.
+
+**Costo.** El job tarda varios minutos. El entorno de desarrollo no tiene emulador Android, así que los flujos se ejecutan solo en la CI. El APK de prueba permite HTTP sin TLS para llegar al backend local, con un plugin que solo se activa con `ALLOW_CLEARTEXT=1`.
+
 ## Fuera de alcance (decidido, no olvidado)
 
 | Ítem | Motivo |
 |---|---|
-| Lista de espera (bonus) | Se priorizaron los invariantes y las pruebas. Encaja como una tabla `waitlist`: el reembolso y la expiración, que ya liberan cupo en una transacción, ofrecerían el cupo al primero de la lista con una reserva temporal |
-| E2E en dispositivo (Detox o Maestro) | La lógica crítica del escáner y del código está en `shared/` y se prueba en Node con el mismo código que corre en el teléfono. Faltan pruebas de UI |
 | Rate limiting distribuido | Una instancia. Ver el punto 6 |
 | Pasarela real | Simulada con la misma interfaz (cobro y reembolso idempotentes) |
-| Notificaciones push de transferencias | La bandeja de transferencias se consulta al abrir la app |
+| Notificaciones push (transferencias, oferta de la lista de espera) | La app consulta al abrir la pantalla; la lista de espera, cada 5 s mientras está abierta |
+| Ejecutar Maestro en el entorno de desarrollo | No hay emulador Android. Los flujos corren en la CI |
 | Verificación manual en un teléfono físico | Pendiente: la app compila y empaqueta, pero no se ha ejecutado en un dispositivo |

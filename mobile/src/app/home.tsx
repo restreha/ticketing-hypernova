@@ -29,6 +29,7 @@ export default function Home() {
         <Tile title="Cartelera" hint="Eventos, zonas, precios y disponibilidad" href="/events" />
         <Tile title="Mi billetera" hint="Tus entradas con código rotativo, también sin red" href="/wallet" />
         <Tile title="Transferencias" hint="Enviar, aceptar y ver el estado" href="/transfers" />
+        <Tile title="Lista de espera" hint="Zonas agotadas en las que esperas cupo" href="/waitlist" />
         <Tile title="Historial" hint="Compras, reembolsos y estados" href="/history" />
         {canScan ? <Tile title="Modo escáner" hint="Turno en una puerta. Funciona en modo avión" href="/scanner" /> : null}
         <Button

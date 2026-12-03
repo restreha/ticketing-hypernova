@@ -7,6 +7,8 @@ Prueba técnica de Hypernova Labs. El proyecto tiene cuatro piezas:
 - un portal web de administración;
 - una prueba de carga reproducible.
 
+Incluye los tres bonus: **lista de espera**, **panel de accesos en vivo** (Server-Sent Events) y **pruebas e2e de la app con Maestro**, además del análisis de dependencias en la CI.
+
 > **Video de demostración:** _(enlace pendiente)_
 >
 > **Dataset:** `data/datos-prueba-ticketing.json` es el archivo oficial entregado con la prueba, sin modificar. Se importa solo al arrancar; ver [Datos de prueba](#datos-de-prueba).
@@ -124,9 +126,11 @@ Se conservan el orden, las duraciones y la hora del día. El corrimiento aplicad
 │ Backend NestJS 11 (un proceso, stateless salvo        │◀─────│ Portal React (nginx)│
 │ rate limit y micro-caché)                             │ /api │ :8080               │
 │  auth · eventos · compras · entradas · escáner ·      │      └─────────────────────┘
-│  admin · job de expiración · monitor de incidentes    │
+│  admin · job de expiración y lista de espera ·        │
+│  monitor de incidentes · stream SSE de accesos        │
 └─────────────────────────┬────────────────────────────┘
                           │ SQL (pg), transacciones cortas
+                          │ + LISTEN access_events (panel en vivo)
                           ▼
                  ┌──────────────────┐
                  │ PostgreSQL 16    │  fuente de verdad: aforo, pagos,
@@ -273,6 +277,7 @@ El escáner pide `GET /scanner/events/:id/revocations?since=<seq>` y aplica lo n
 | **Transferencias** | Solo el dueño puede transferir. No se transfiere una entrada usada, reembolsada o anulada, ni a uno mismo. Hay como mucho una transferencia pendiente por entrada (índice único parcial). El emisor puede cancelarla mientras esté pendiente. El destinatario la acepta con la cuenta del email indicado; si no tiene cuenta, la ve al registrarse |
 | **Cierre de transferencias** | Crear o aceptar una transferencia se cierra al iniciar el evento (`409 TRANSFERS_CLOSED`). Con las puertas abiertas, un escáner sin red puede no tener la revocación del código anterior |
 | **Anular** (portal) | Igual que un reembolso pero sin dinero, por ejemplo una entrada de cortesía o un fraude. Siempre con motivo |
+| **Lista de espera** (bonus) | Si una zona en venta no tiene cupo para la cantidad pedida, el asistente se une a la cola (`POST /zones/:id/waitlist`). Mientras haya cola, una compra directa en esa zona responde `409 SOLD_OUT` con `details.waitlist`: el cupo que se libera es de quien llegó primero. El job que expira reservas, cada 5 s, ofrece el cupo liberado (vencimiento, cancelación, reembolso o anulación) a la cabeza de la cola, **en orden estricto**. Le crea una reserva normal con el mismo `UPDATE` condicional del invariante 1, y la persona la paga desde la app antes de que venza. Si no paga, el cupo pasa al siguiente. Quien ya llegó a su límite por cuenta se salta con el motivo a la vista. Un advisory lock por zona impide que dos instancias ofrezcan el mismo cupo |
 | **Aforo editable** | El organizador puede subir o bajar el aforo, pero nunca por debajo de vendidas + reservadas (`409 CAPACITY_BELOW_SOLD`) |
 
 ## API
@@ -291,7 +296,7 @@ Base: `/api/v1`. Autenticación: `Authorization: Bearer <access token>`.
 | 401 | `UNAUTHORIZED` (credenciales inválidas, token vencido, sesión cerrada o refresh token reusado) |
 | 403 | `FORBIDDEN` (rol insuficiente) |
 | 404 | `NOT_FOUND`. También para recursos de otro organizador: no se revela que existen |
-| 409 | `SOLD_OUT`, `TICKET_LIMIT_REACHED`, `SALES_CLOSED`, `EVENT_CLOSED`, `ALREADY_PAID`, `RESERVATION_CANCELLED`, `RESERVATION_EXPIRED_REFUNDED`, `REFUND_WINDOW_CLOSED`, `TICKET_ALREADY_USED`, `TICKET_REFUNDED`, `TICKET_VOIDED`, `TRANSFER_PENDING`, `TRANSFERS_CLOSED`, `TRANSFER_NOT_PENDING`, `TRANSFER_STALE`, `NOT_PURCHASER`, `CAPACITY_BELOW_SOLD`, `EMAIL_TAKEN`, `DUPLICATE` |
+| 409 | `SOLD_OUT`, `SEATS_AVAILABLE`, `ALREADY_WAITING`, `WAITLIST_NOT_WAITING`, `TICKET_LIMIT_REACHED`, `SALES_CLOSED`, `EVENT_CLOSED`, `ALREADY_PAID`, `RESERVATION_CANCELLED`, `RESERVATION_EXPIRED_REFUNDED`, `REFUND_WINDOW_CLOSED`, `TICKET_ALREADY_USED`, `TICKET_REFUNDED`, `TICKET_VOIDED`, `TRANSFER_PENDING`, `TRANSFERS_CLOSED`, `TRANSFER_NOT_PENDING`, `TRANSFER_STALE`, `NOT_PURCHASER`, `CAPACITY_BELOW_SOLD`, `EMAIL_TAKEN`, `DUPLICATE` |
 | 402 | `PAYMENT_DECLINED`, con `details.reason` = `card_declined` o `insufficient_funds` (pasarela simulada: `paymentToken` = `tok_declined` / `tok_insufficient_funds`; cualquier otro valor o ninguno se aprueba). La reserva sigue activa y se puede reintentar |
 | 422 | `IDEMPOTENCY_KEY_REUSED`, `OVERLAPPING_PHASES`, `INVALID_PHASE`, `UNKNOWN_ZONE`, `NOT_STAFF`, `CONSTRAINT_VIOLATION` |
 | 429 | `RATE_LIMITED`, con el header `Retry-After` |
@@ -333,6 +338,9 @@ Base: `/api/v1`. Autenticación: `Authorization: Bearer <access token>`.
 | GET | `/me/transfers/incoming`, `/me/transfers/outgoing` | |
 | POST | `/transfers/:id/accept`, `/transfers/:id/cancel` | |
 | POST | `/tickets/:id/refund` | `Idempotency-Key`. Solo el comprador y dentro del plazo |
+| POST | `/zones/:zoneId/waitlist` | `{quantity}`. Unirse a la lista de espera de una zona agotada. `409 SEATS_AVAILABLE` si hay cupo para reservar directamente |
+| GET | `/me/waitlist` | Posición en cada cola y, si se liberó cupo, la reserva ofrecida con su vencimiento |
+| POST | `/waitlist/:id/leave` | Salir de la cola |
 
 ### Escáner (staff u organizador asignado al evento)
 
@@ -360,6 +368,7 @@ Base: `/api/v1`. Autenticación: `Authorization: Bearer <access token>`.
 | GET | `/admin/events/:id/tickets?q=&status=` | Búsqueda por nombre, email o id |
 | POST | `/admin/tickets/:id/refund`, `/admin/tickets/:id/void` | `{reason}` obligatorio |
 | GET | `/admin/events/:id/access` | Ingresos por puerta y por hora, dentro/emitidas, estado de cada dispositivo |
+| GET | `/admin/events/:id/access/live` | **Server-Sent Events.** `snapshot` (el reporte anterior) al conectar y como mucho 1 vez por segundo; `scan` por cada escaneo confirmado; `ping` cada 15 s. Se cierra a los 10 min y el portal reconecta |
 | GET | `/admin/incidents?eventId=&kind=&open=` · POST `/admin/incidents/:id/resolve` | |
 | GET | `/admin/audit?eventId=` | Registro de auditoría inmutable |
 
@@ -407,8 +416,8 @@ La corrida falla si las vendidas no son exactamente 50, si hay un solo 5xx o si 
 
 | Corrida | Vendidas | 409 SOLD_OUT | 5xx | Reserva p50 / p95 | Pago p50 / p95 |
 |---|---|---|---|---|---|
-| [Dataset: E4, zona General, últimas 50](loadtest/results/2026-12-02-dataset-E4-ultimas-50.md) | **50** | 150 | 0 | 564 / 608 ms | 425 / 624 ms |
-| [Evento nuevo, justo después](loadtest/results/2026-12-02-evento-nuevo.md) | **50** | 150 | 0 | 633 / 746 ms | 563 / 768 ms |
+| [Dataset: E4, zona General, últimas 50](loadtest/results/2026-12-03-dataset-E4-ultimas-50.md) | **50** | 150 | 0 | 649 / 741 ms | 442 / 575 ms |
+| [Evento nuevo, justo después](loadtest/results/2026-12-03-evento-nuevo.md) | **50** | 150 | 0 | 652 / 720 ms | 477 / 640 ms |
 
 Medido en un contenedor de 4 vCPU con todo el stack en la misma máquina.
 
@@ -423,7 +432,7 @@ cd backend && npm ci && npm test
 # Otra instancia: TEST_ADMIN_DATABASE_URL=postgres://usuario:clave@host:puerto/postgres npm test
 ```
 
-**75 pruebas** en unos 25 s: e2e contra PostgreSQL real a través de la app Nest completa, más unitarias. No se mockea la base: los invariantes dependen de su comportamiento concurrente.
+**84 pruebas** en unos 40 s: e2e contra PostgreSQL real a través de la app Nest completa, más unitarias. No se mockea la base: los invariantes dependen de su comportamiento concurrente.
 
 | Suite | Qué demuestra |
 |---|---|
@@ -435,6 +444,8 @@ cd backend && npm ci && npm test
 | `e2e/offline-doors` | **Invariante 4** con el motor real del teléfono. Dos puertas offline = incidente `double_entry`. Captura vieja expirada. Revocadas rechazadas tras sincronizar. Zona equivocada. Rendimiento del motor |
 | `e2e/auth-security` | Registro, login, rotación de refresh y reuso que revoca la sesión. Logout que invalida el access token. Roles. Aislamiento entre organizadores en cada ruta. Rate limiting de auth y compra. Auditoría append-only incluso para el dueño. Búsqueda del portal |
 | `e2e/dataset` | **Dataset oficial.** Importación con conteos iguales a `meta.conteos`. Idempotencia. Disponibilidad = aforo − vigentes en las 19 zonas. Cartelera con E4 en venta y E8 próximo. Login de cada rol. Cada caso de `meta.casos_borde`. Staff de otro organizador. Búsqueda `#5`. Cuenta desactivada. 200 compradores contra las últimas 50 de E4 |
+| `e2e/waitlist` | **Lista de espera.** Con cupo no se entra a la cola. Posición. Sin duplicados. El cupo liberado va al primero y una compra directa no se lo gana. FIFO estricto aunque la cabeza pida más. Oferta vencida pasa al siguiente. Límite por cuenta = se salta. Salir de la cola. Tres barridos concurrentes no ofrecen el mismo cupo dos veces |
+| `e2e/live-access` | **Panel en vivo.** Stream SSE real por HTTP: estado al conectar, cada escaneo (ingreso y doble ingreso) al sincronizar y el estado actualizado. Escaneos de otro evento no se filtran. Organizador ajeno = 404 y sin sesión = 401, sin abrir el stream |
 | `unit/ticket-token` | Firma y verificación del código. Falsificación, manipulación, expiración y reloj adelantado. Clave de otro teléfono. UTF-8. **Las copias de `shared/` son idénticas** en backend y app |
 | `unit/micro-cache` | TTL y single-flight |
 
@@ -443,7 +454,40 @@ Además:
 - `portal`: `npm run build` (type-check + build).
 - `mobile`: `npm run typecheck` y `npx expo export --platform android`, que compila el bundle completo.
 - `npm audit` da **0 vulnerabilidades** en backend, portal y mobile. Los lockfiles están versionados.
-- El workflow de CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) corre todo lo anterior en cada push.
+- **Pruebas e2e de la app con Maestro**, ver abajo.
+- El workflow de CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) corre todo lo anterior en cada push:
+
+| Job | Qué hace |
+|---|---|
+| `backend` | `npm audit`, typecheck, build y las 84 pruebas contra PostgreSQL 16 |
+| `shared-in-sync` | Las copias de `shared/` en backend y app no divergen |
+| `portal` | `npm audit` y build |
+| `mobile` | `npm audit`, typecheck y `expo export` del bundle Android |
+| `mobile-e2e` | Stack con el dataset, k6 `TARGET=seed`, APK de release y los flujos de Maestro en un emulador Android |
+| `dependency-review` | En cada PR, bloquea dependencias nuevas con vulnerabilidades conocidas o licencias GPL/AGPL. Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) propone actualizaciones semanales de npm, Docker y Actions |
+| `compose` | `docker compose up` desde cero, smoke test y la prueba de carga |
+
+### Pruebas e2e de la app (Maestro)
+
+Tres flujos en [`mobile/.maestro/flows`](mobile/.maestro/flows), contra el stack real con el dataset:
+
+| Flujo | Recorrido |
+|---|---|
+| `01-compra-y-billetera-sin-red` | Registro, cartelera, "Expo Tech Panama", reservar, pagar, abrir la entrada y ver el código rotativo; luego **modo avión** y el código sigue funcionando |
+| `02-escaner-staff` | `staff1` abre turno en "Rock en el Casco", Puerta A; modo avión, indicador sin red, vuelve la red y cierra el turno |
+| `03-lista-de-espera` | Con la zona General de E4 agotada, una cuenta nueva se une a la cola, ve su posición y sale |
+
+Localmente, con un emulador Android abierto y el stack en marcha:
+
+```bash
+docker compose up -d && TARGET=seed docker compose --profile loadtest run --rm k6
+cd mobile
+ALLOW_CLEARTEXT=1 EXPO_PUBLIC_API_URL=http://10.0.2.2:3000/api/v1 npx expo prebuild -p android
+cd android && ./gradlew assembleRelease && adb install app/build/outputs/apk/release/app-release.apk && cd ..
+maestro test .maestro
+```
+
+`ALLOW_CLEARTEXT=1` activa un plugin propio ([`mobile/plugins/with-cleartext.js`](mobile/plugins/with-cleartext.js)) que permite HTTP sin TLS en el APK, solo para hablar con el backend local. Los flujos corren en el job `mobile-e2e` de la CI. El entorno donde se desarrolló no tiene emulador Android, así que solo se ejecutan ahí.
 
 ## App móvil
 
@@ -467,6 +511,7 @@ npx expo start            # escanea el QR con Expo Go (SDK 58) o pulsa "a" para 
 - **Billetera offline.** Las entradas y certificados se guardan en SQLite y la clave del teléfono en SecureStore. El QR rotativo se genera **sin red**, firmando el sello cada 10 s en el teléfono.
 - **Transferir** por email, aceptar, cancelar y reembolsar.
 - **Historial** de compras y entradas con su estado.
+- **Lista de espera.** En una zona agotada, "Unirme a la lista de espera". La pantalla "Lista de espera" muestra la posición en la cola y, cuando se libera cupo, la reserva ofrecida con su cuenta regresiva y el botón para pagar.
 
 **Staff:**
 
@@ -486,16 +531,16 @@ npx expo start            # escanea el QR con Expo Go (SDK 58) o pulsa "a" para 
 4. Quita el modo avión.
 5. Revisa el portal, sección Incidentes.
 
-**Sin dos teléfonos:** `docker compose exec backend node dist/demo/doble-ingreso.js` simula las dos puertas offline con el mismo `ScannerEngine` de la app, contra el stack en marcha. Imprime cada paso y deja el incidente `double_entry` en el portal.
+**Sin dos teléfonos:** `docker compose exec backend node dist/demo/doble-ingreso.js` simula las dos puertas offline con el mismo `ScannerEngine` de la app, contra el stack en marcha. Imprime cada paso, con pausas de 2 s (`DEMO_PAUSE_MS`), y deja el incidente `double_entry` en el portal. Con el portal abierto en **Accesos**, cada escaneo aparece en vivo.
 
 ## Portal web
 
 http://localhost:8080. Entra con `org.istmo@ticketing.test` o `admin@ticketing.test`.
 
 - **Eventos:** crear con zonas, fases de precio y puertas. Editar aforo, fases, puertas y staff asignado.
-- **Ventas:** por zona y fase, con ingresos brutos, reembolsos e ingresos netos.
+- **Ventas:** por zona y fase, con ingresos brutos, reembolsos, ingresos netos y personas en lista de espera por zona.
 - **Entradas:** búsqueda por nombre, email, id o `#id` del dataset, filtro por estado, y reembolsar o anular con motivo obligatorio.
-- **Accesos:** ingresos por puerta y hora, cuántos están dentro y el estado de cada dispositivo (última sincronización, pendientes reportados).
+- **Accesos, en vivo:** un stream de Server-Sent Events. Cada escaneo aparece en el feed en cuanto la puerta sincroniza, junto con ingresos por puerta y hora, cuántos están dentro y el estado de cada dispositivo (última sincronización, pendientes reportados). El escáner publica con `pg_notify` dentro de su transacción, así que solo se ve lo confirmado, y funciona igual con varias instancias del backend. Si se corta, reconecta solo.
 - **Incidentes:** doble ingreso, firma inválida, escáner desincronizado, pico de compras y entrada después de revocar. Se pueden resolver con una nota.
 - **Auditoría:** cada acción administrativa con autor, fecha, entidad, detalles y `requestId`. Es de solo lectura.
 
@@ -546,7 +591,7 @@ En compose **no hay que definir ninguna**. Todas tienen un valor por defecto raz
 - **Auditoría inmutable.** Hay un trigger, y además el rol de la aplicación no tiene privilegios de modificación.
 - **Portal:** nginx con CSP estricta, `X-Frame-Options`, `nosniff` y `Referrer-Policy`. El token vive en `sessionStorage`.
 - **Contenedores** sin root (usuario `node`) y con healthchecks.
-- **Dependencias** fijadas con lockfile y `npm audit` en 0. `overrides` fija versiones parcheadas de `glob` y `minimatch`, que llegan como dependencias transitivas de Jest y Expo.
+- **Dependencias** fijadas con lockfile, `npm audit` en 0, dependency review en cada PR y Dependabot. `overrides` fija versiones parcheadas de `glob` y `minimatch`, que llegan como dependencias transitivas de Jest y Expo.
 
 ## Observabilidad
 
@@ -568,8 +613,7 @@ El detalle de cada decisión, con alternativas y costos, está en [docs/DECISION
 
 **Fuera de alcance:**
 
-- Lista de espera (bonus).
-- Pruebas E2E en dispositivo con Detox o Maestro. La lógica crítica del escáner sí está probada, porque es el mismo `ScannerEngine` que corre en el teléfono.
+- **Los flujos de Maestro no se ejecutaron en el entorno de desarrollo**, que no tiene emulador Android. Están escritos y corren en el job `mobile-e2e` de la CI. La lógica crítica del escáner sí está probada en cada corrida, porque es el mismo `ScannerEngine` que corre en el teléfono.
 - **No se ha probado todavía en un dispositivo físico.** Compila y empaqueta (`expo export`), pero falta la verificación manual en un teléfono.
 - **Fechas del dataset corridas** al día en que se importa, en días enteros. Así el escenario descrito en `referencia_temporal` se mantiene el día que se evalúe.
 - **Cambio de teléfono:** ligar la entrada a un teléfono nuevo invalida el anterior. Si el asistente alterna entre dos teléfonos, cada cambio sube la versión. Es intencional: una entrada vale en un solo teléfono a la vez.

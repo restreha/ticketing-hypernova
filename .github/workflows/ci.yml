@@ -81,6 +81,84 @@ jobs:
         env:
           EXPO_OFFLINE: "1"
 
+  # Análisis de dependencias. npm audit corre en cada paquete (jobs de arriba); además, en
+  # cada PR se bloquea cualquier dependencia nueva con vulnerabilidades conocidas o con una
+  # licencia incompatible. Dependabot (.github/dependabot.yml) propone las actualizaciones.
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: low
+          deny-licenses: GPL-3.0-only, AGPL-3.0-only
+          comment-summary-in-pr: on-failure
+
+  # Pruebas e2e de la app con Maestro en un emulador Android, contra el stack real con el
+  # dataset oficial. El APK es de release: el JS va empaquetado y apunta a 10.0.2.2 (el host
+  # visto desde el emulador).
+  mobile-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Habilitar KVM para el emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Backend con el dataset oficial
+        run: docker compose up -d --build --wait
+      - name: Agotar la zona General de E4 (la usa el flujo de lista de espera)
+        run: TARGET=seed docker compose --profile loadtest run --rm k6
+      - name: Compilar el APK
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_API_URL: http://10.0.2.2:3000/api/v1
+          ALLOW_CLEARTEXT: "1"
+        run: |
+          npm ci
+          npx expo prebuild --platform android --no-install
+          cd android && ./gradlew assembleRelease --no-daemon
+      - name: Instalar Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Emulador y flujos de Maestro
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          working-directory: mobile
+          script: |
+            adb install android/app/build/outputs/apk/release/app-release.apk
+            maestro test .maestro --format junit --output maestro-report.xml
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maestro
+          path: |
+            mobile/maestro-report.xml
+            ~/.maestro/tests/
+          if-no-files-found: ignore
+      - if: failure()
+        run: docker compose logs backend | tail -100
+
   compose:
     runs-on: ubuntu-24.04
     steps:
