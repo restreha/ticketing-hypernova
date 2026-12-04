@@ -10,7 +10,8 @@ x-secret-env: &secret-env
 services:
   init-secrets:
     image: alpine:3.22
-    command: ["/bin/sh", "/init-secrets.sh"]
+    # tr quita los CR por si el clon se hizo en Windows con finales CRLF.
+    command: ["/bin/sh", "-c", "tr -d '\\r' < /init-secrets.sh | sh"]
     volumes:
       - ./infra/init-secrets.sh:/init-secrets.sh:ro
       - secrets:/run/secrets-store
