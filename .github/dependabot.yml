@@ -1,16 +1,27 @@
-# Actualizaciones de dependencias semanales, agrupadas por paquete para no inundar de PRs.
+# Revisión mensual de dependencias, un PR agrupado por ecosistema.
+# Las versiones mayores de npm se evalúan a mano (p. ej. NestJS 12 es solo ESM y rompe Jest,
+# ver docs/DECISIONES.md); las alertas de seguridad de GitHub siguen llegando aparte.
 version: 2
 updates:
   - package-ecosystem: npm
     directories: ["/backend", "/portal", "/mobile"]
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 5
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
-      menores:
-        update-types: [minor, patch]
+      npm:
+        patterns: ["*"]
   - package-ecosystem: docker
     directories: ["/backend", "/portal"]
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    groups:
+      docker:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: "/"
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    groups:
+      actions:
+        patterns: ["*"]
