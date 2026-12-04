@@ -23,7 +23,7 @@
     "@nestjs/jwt": "11.0.2",
     "@nestjs/platform-express": "11.2.12",
     "@noble/curves": "1.9.7",
-    "@noble/hashes": "1.8.0",
+    "@noble/hashes": "2.4.0",
     "class-transformer": "0.5.1",
     "class-validator": "0.15.1",
     "nestjs-pino": "5.3.2",
