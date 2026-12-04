@@ -2,7 +2,10 @@
 
 Prueba técnica de Hypernova Labs: app móvil (React Native + Expo) para asistentes y staff, backend NestJS sobre PostgreSQL, portal web de administración y prueba de carga reproducible. Incluye los bonus: **lista de espera**, **panel de accesos en vivo** y **pruebas e2e de la app con Maestro**.
 
-> **Para evaluar rápido:** `docker compose up` y, con todo arriba, `docker compose exec backend node dist/demo/escenarios.js`, que corre los 9 escenarios de la evaluación contra la API real ([detalle](#cómo-verificar-los-9-escenarios-de-la-evaluación)).
+> **Para evaluar rápido:**
+> 1. `docker compose up` desde un clon limpio (sin `.env` ni pasos manuales; carga el dataset oficial). Portal en http://localhost:8080 con las [credenciales](#credenciales-del-dataset-oficial).
+> 2. `docker compose exec backend node dist/demo/escenarios.js` corre los 9 escenarios de la evaluación contra la API real ([detalle](#cómo-verificar-los-9-escenarios-de-la-evaluación)).
+> 3. App: [APK de Android](https://github.com/restreha/ticketing-hypernova/releases/tag/apk) o Expo Go ([instrucciones](#arranque)). Doble ingreso con dos escáneres offline: [GIF](#doble-ingreso-con-dos-escáneres-offline).
 
 **Más detalle:** [docs/REFERENCIA.md](docs/REFERENCIA.md) (cada mecanismo, regla de negocio y endpoint) · [docs/DECISIONES.md](docs/DECISIONES.md) (alternativas y costos) · [docs/EXPLAIN.md](docs/EXPLAIN.md) (índices y planes).
 
