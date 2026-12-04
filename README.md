@@ -29,7 +29,7 @@ No hay `.env` que copiar ni pasos manuales. `init-secrets` genera los secretos e
 **App móvil.** Dos formas:
 
 - **APK instalable (Android):** descárgalo de la release [`apk`](https://github.com/restreha/ticketing-hypernova/releases/tag/apk) e instálalo en un emulador Android del mismo PC donde corre `docker compose` (apunta a `http://10.0.2.2:3000/api/v1`). Para un teléfono físico, genera uno con tu IP: *Actions → APK instalable → Run workflow* con `http://<IP-de-tu-PC>:3000/api/v1`; queda en la misma release.
-- **Expo Go SDK 58:**
+- **Expo Go SDK 58** (Android o iPhone; en iPhone, Expo Go pide iniciar sesión con la misma cuenta gratuita de Expo en el teléfono y en `npx expo login`). En Windows PowerShell crea el `.env` con `Set-Content -Encoding ascii`, no con `echo`:
 
 ```bash
 cd mobile && npm ci
