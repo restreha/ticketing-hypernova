@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # ---------- build
-FROM node:22.22-alpine AS build
+FROM node:26.13-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -9,7 +9,7 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 # ---------- runtime (sin herramientas de build, usuario sin privilegios)
-FROM node:22.22-alpine
+FROM node:26.13-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
